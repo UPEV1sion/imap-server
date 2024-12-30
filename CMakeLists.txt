@@ -1,0 +1,15 @@
+cmake_minimum_required(VERSION 3.16.3)
+project(IMAP_Server C)
+
+set(CMAKE_C_STANDARD 11)
+
+add_executable(IMAP_Server src/main.c
+        src/server/server.c
+        src/server/server.h
+        src/maildir/maildir.c
+        src/maildir/maildir.h)
+
+set(FILE_PATH_MAILDIR "${CMAKE_SOURCE_DIR}/home")
+add_definitions(-DFILE_PATH_MAILDIR="${FILE_PATH_MAILDIR}")
+
+target_link_libraries(IMAP_Server pthread)
