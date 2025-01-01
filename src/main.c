@@ -59,9 +59,9 @@ static int parse_ip_address(union IPv4Address *address)
     const char *token = strtok_r(arg, ".", &save_ptr);
     for (int i = 3; i >= 0 && token != NULL; --i)
     {
-        const uint8_t ret = (uint8_t) parse_signed_number(token, UINT8_MAX);
+        const int ret = parse_signed_number(token, UINT8_MAX);
         if (ret < 0) return ret;
-        address->blocks[i] = ret;
+        address->blocks[i] = (uint8_t) ret;
         token              = strtok_r(NULL, ".", &save_ptr);
     }
 
@@ -90,9 +90,9 @@ static ServerConfig parse_arguments(const int argc, char *argv[])
         {
             case 'p':
             {
-                const in_port_t ret = (in_port_t) parse_signed_number(optarg, UINT16_MAX);
+                const int ret = parse_signed_number(optarg, UINT16_MAX);
                 if (ret < 0) exit(ret);
-                conf.port = ret;
+                conf.port = (in_port_t) ret;
                 break;
             }
             case 'i':
