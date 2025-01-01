@@ -20,7 +20,7 @@ enum
     ERR_INVALID_OPT  = -5,
 };
 
-static int parse_number(const char *str, const ssize_t lower_bound, const ssize_t upper_bound)
+static int parse_signed_number(const char *str, const ssize_t upper_bound)
 {
     if (optarg == NULL) return ERR_NULL_STR;
 
@@ -34,7 +34,7 @@ static int parse_number(const char *str, const ssize_t lower_bound, const ssize_
         return ERR_NULL_STR;
     }
 
-    if (errno == ERANGE || temp < lower_bound || temp > upper_bound)
+    if (errno == ERANGE || temp < 0 || temp > upper_bound)
     {
         errno = ERANGE;
         perror("strtol");
@@ -47,7 +47,7 @@ static int parse_number(const char *str, const ssize_t lower_bound, const ssize_
         return ERR_PARTIAL_CONV;
     }
 
-    return temp;
+    return (int) temp;
 }
 
 static int parse_ip_address(union IPv4Address *address)
@@ -59,7 +59,7 @@ static int parse_ip_address(union IPv4Address *address)
     const char *token = strtok_r(arg, ".", &save_ptr);
     for (int i = 3; i >= 0 && token != NULL; --i)
     {
-        const uint8_t ret = (uint8_t) parse_number(token, 0, UINT8_MAX);
+        const uint8_t ret = (uint8_t) parse_signed_number(token, UINT8_MAX);
         if (ret < 0) return ret;
         address->blocks[i] = ret;
         token              = strtok_r(NULL, ".", &save_ptr);
@@ -90,7 +90,7 @@ static ServerConfig parse_arguments(const int argc, char *argv[])
         {
             case 'p':
             {
-                const in_port_t ret = (in_port_t) parse_number(optarg, 0, UINT16_MAX);
+                const in_port_t ret = (in_port_t) parse_signed_number(optarg, UINT16_MAX);
                 if (ret < 0) exit(ret);
                 conf.port = ret;
                 break;
