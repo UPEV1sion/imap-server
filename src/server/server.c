@@ -7,9 +7,23 @@
 
 #include "server.h"
 
+#include <string.h>
+
 //
 // Created by escha on 30.12.2024.
 //
+
+/*---------Server---------*/
+#define GREET_MESSAGE "* OK [CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-" \
+"REFERRALS ID ENABLE IDLE AUTH=PLAIN AUTH=LOGIN]" \
+"IMAP/POP3 ready – server1"
+#define USERNAME "+ VXNlcm5hbWU6"
+#define PASSWORD "+ UGFzc3dvcmQ6"
+#define LOGIN_OK "%s OK [%s] logged in"
+
+/*---------Client---------*/
+#define AUTH_LOGIN "authenticate login"
+
 
 enum
 {
@@ -24,13 +38,67 @@ enum
     }                            \
 } while(0)
 
+static int handle_login(const int sock)
+{
+    if (send(sock, USERNAME, sizeof(USERNAME) -1, 0) < 0)
+    {
+        perror("send");
+        return -1;
+    }
+    char buffer[BUFFER_SIZE];
+    if (recv(sock, buffer, sizeof(buffer), 0) < 0)
+    {
+        perror("recv");
+        return -2;
+    }
+    //TODO validate
+    if (send(sock, PASSWORD, sizeof(PASSWORD) -1, 0) < 0)
+    {
+        perror("send");
+        return -3;
+    }
+    if (recv(sock, buffer, sizeof(buffer), 0) < 0)
+    {
+        perror("recv");
+        return -4;
+    }
+    // snprintf(buffer, sizeof(buffer), LOGIN_OK, );
+    return 0;
+}
+
+static int handle_command(const char *command, const int sock)
+{
+    if (strncmp(command, AUTH_LOGIN, sizeof(AUTH_LOGIN) -1) == 0)
+    {
+
+    }
+
+    return 0;
+}
+
+static int greet(const int sock)
+{
+    if (send(sock, GREET_MESSAGE, sizeof(GREET_MESSAGE) -1, 0) < 0)
+    {
+        perror("send");
+        return -1;
+    }
+
+    return 0;
+}
+
 static void* handle_client(void *arg)
 {
     const int sock = *(int *) arg;
     free(arg);
 
+    if (greet(sock) < 0)
+    {
+        //TODO
+    }
+
     char buffer[BUFFER_SIZE] = {0};
-    if (read(sock, buffer, BUFFER_SIZE) == -1)
+    if (recv(sock, buffer, BUFFER_SIZE, 0) == -1)
     {
         perror("Couldn't read");
         close(sock);

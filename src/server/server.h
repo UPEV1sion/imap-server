@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <netinet/in.h>
 
 //
 // Created by escha on 30.12.2024.
