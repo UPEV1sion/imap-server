@@ -73,7 +73,7 @@ ServerConfig parse_arguments(const int argc, char *argv[])
     ServerConfig conf =
     {
         .address.ip_address = INADDR_ANY,
-        .port = 145
+        .port = 143
     };
 
     int c;

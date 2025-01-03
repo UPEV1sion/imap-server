@@ -14,16 +14,18 @@
 //
 
 /*---------Server---------*/
-#define GREET_MESSAGE "* OK [CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-" \
-"REFERRALS ID ENABLE IDLE AUTH=PLAIN AUTH=LOGIN]" \
-"IMAP/POP3 ready – server1"
-#define USERNAME "+ VXNlcm5hbWU6"
-#define PASSWORD "+ UGFzc3dvcmQ6"
-#define LOGIN_OK "%s OK [%s] logged in"
+#define SERVER_CAPABILITIES "CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-" \
+                    "REFERRALS ID ENABLE IDLE AUTH=PLAIN AUTH=LOGIN"
+#define SERVER_GREET_MESSAGE "* OK [%s] IMAP/POP3 ready - server1"
+#define SERVER_USERNAME "+ VXNlcm5hbWU6"
+#define SERVER_PASSWORD "+ UGFzc3dvcmQ6"
+#define SERVER_LOGIN_OK "%s OK [%s] logged in"
+#define SERVER_LOGOUT "* BYE IMAP4rev1 server terminating connection\r\n%s OK LOGOUT completed"
 
 /*---------Client---------*/
-#define AUTH_LOGIN "authenticate login"
-
+#define CLIENT_AUTH_LOGIN "AUTHENTICATE LOGIN"
+#define CLIENT_LOGOUT "LOGOUT"
+#define CLIENT_CAPABILITY "CAPABILITY"
 
 enum
 {
@@ -38,11 +40,62 @@ enum
     }                            \
 } while(0)
 
-static int handle_login(const int sock)
+static int send_greet(int);
+static int send_capabilities(const char *, int);
+static int send_response(int, const char *);
+static int send_logout(int, const char *);
+
+static int send_greet(const int sock)
 {
-    if (send(sock, USERNAME, sizeof(USERNAME) -1, 0) < 0)
+    char buffer[BUFFER_SIZE];
+    snprintf(buffer, sizeof buffer, SERVER_GREET_MESSAGE, SERVER_CAPABILITIES);
+    if (send_response(sock, buffer) < 0) return -1;
+
+    return 0;
+}
+
+static int send_capabilities(const char *input, const int sock)
+{
+    char buffer[BUFFER_SIZE];
+    snprintf(buffer, sizeof buffer, "%s * %s", input, SERVER_CAPABILITIES);
+    if (send_response(sock, buffer) < 0)
+    {
+        return -1;
+    }
+
+    return 0;
+}
+
+static int send_response(const int sock, const char *response)
+{
+    if (send(sock, response, strlen(response), 0) < 0)
     {
         perror("send");
+        return -1;
+    }
+    if (send(sock, "\r\n", 2, 0) < 0)
+    {
+        perror("send");
+        return -2;
+    }
+    return 0;
+}
+
+static int send_logout(const int sock, const char *input)
+{
+    char *input_copy = strdup(input);
+    *strstr(input_copy, " ") = 0;
+    char buffer[BUFFER_SIZE];
+    snprintf(buffer, sizeof buffer, SERVER_LOGOUT, input_copy);
+    if (send_response(sock, buffer) < 0) return -1;
+    free(input_copy);
+    return 0;
+}
+
+static int handle_login(const int sock)
+{
+    if (send_response(sock, SERVER_USERNAME) < 0)
+    {
         return -1;
     }
     char buffer[BUFFER_SIZE];
@@ -52,9 +105,8 @@ static int handle_login(const int sock)
         return -2;
     }
     //TODO validate
-    if (send(sock, PASSWORD, sizeof(PASSWORD) -1, 0) < 0)
+    if (send_response(sock, SERVER_PASSWORD) < 0)
     {
-        perror("send");
         return -3;
     }
     if (recv(sock, buffer, sizeof(buffer), 0) < 0)
@@ -66,22 +118,21 @@ static int handle_login(const int sock)
     return 0;
 }
 
-static int handle_command(const char *command, const int sock)
+static int handle_input(const char *input, const int sock)
 {
-    if (strncmp(command, AUTH_LOGIN, sizeof(AUTH_LOGIN) -1) == 0)
+    const char *command = strstr(input, " ") + 1;
+    *strstr(input, "\r\n") = 0;
+    if (strncmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
     {
-
+        send_capabilities(input, sock);
     }
-
-    return 0;
-}
-
-static int greet(const int sock)
-{
-    if (send(sock, GREET_MESSAGE, sizeof(GREET_MESSAGE) -1, 0) < 0)
+    else if (strncmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
     {
-        perror("send");
-        return -1;
+        send_logout(sock, input);
+    }
+    else if (strncmp(command, CLIENT_AUTH_LOGIN, sizeof(CLIENT_AUTH_LOGIN) -1) == 0)
+    {
+        handle_login(sock);
     }
 
     return 0;
@@ -92,18 +143,25 @@ static void* handle_client(void *arg)
     const int sock = *(int *) arg;
     free(arg);
 
-    if (greet(sock) < 0)
+    if (send_greet(sock) < 0)
     {
+        close(sock);
+        return NULL;
         //TODO
     }
 
-    char buffer[BUFFER_SIZE] = {0};
-    if (recv(sock, buffer, BUFFER_SIZE, 0) == -1)
+    for (;;)
     {
-        perror("Couldn't read");
-        close(sock);
+        char buffer[BUFFER_SIZE] = {0};
+        if (recv(sock, buffer, BUFFER_SIZE, 0) == -1)
+        {
+            perror("Couldn't read");
+            close(sock);
+            return NULL;
+        }
+        handle_input(buffer, sock);
     }
-    puts(buffer);
+
 
     return NULL;
 }
