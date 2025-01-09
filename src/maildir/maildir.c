@@ -1,7 +1,10 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include <dirent.h>
+#include <string.h>
+
 #include "maildir.h"
+
 
 //
 // Created by escha on 30.12.2024.
@@ -9,16 +12,54 @@
 
 enum
 {
-    BUFFER_SIZE = 256
+    BUFFER_SIZE = 256,
+    FULL_PATH_SIZE = 1024
 };
+
+static void rec_traverse_maildir(const char *path)
+{
+    DIR *dir;
+    struct dirent *user_entry;
+    if ((dir = opendir(path)) == NULL)
+    {
+        fprintf(stderr, "Couldn't open Maildir\n");
+        return;
+    }
+
+    size_t file_count = 0;
+
+    while ((user_entry = readdir(dir)) != NULL)
+    {
+        if (strncmp(user_entry->d_name, ".", 1) == 0 || strncmp(user_entry->d_name, "..", 2) == 0)
+            continue;
+        char full_path[FULL_PATH_SIZE];
+        snprintf(full_path, FULL_PATH_SIZE, "%s/%s", path, user_entry->d_name);
+        struct stat file_stat;
+        if (stat(full_path, &file_stat) == -1) {
+            perror("stat");
+            continue;
+        }
+
+        if (S_ISREG(file_stat.st_mode))
+        {
+            file_count++;
+        }
+        else if (S_ISDIR(file_stat.st_mode))
+        {
+            rec_traverse_maildir(full_path);
+        }
+        printf("Files on: %s: %zu\n", full_path, file_count);
+    }
+    closedir(dir);
+}
 
 char* maildir_list(const char *name)
 {
-    char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, "%s/%s", FILE_PATH_MAILDIR, name);
+    char path[BUFFER_SIZE];
+    snprintf(path, BUFFER_SIZE, "%s/%s", FILE_PATH_MAILDIR, name);
+    rec_traverse_maildir(path);
 
-
-
+    return NULL;
 }
 
 int maildir_create(const char *name)
@@ -33,16 +74,18 @@ int maildir_create(const char *name)
     snprintf(new_buf, BUFFER_SIZE, "%s/%s/Maildir/new", FILE_PATH_MAILDIR, name);
     snprintf(tmp_buf, BUFFER_SIZE, "%s/%s/Maildir/tmp", FILE_PATH_MAILDIR, name);
 
-    if(!opendir(FILE_PATH_MAILDIR)) // Maildir root
+    DIR *dir;
+    if ((dir = opendir(FILE_PATH_MAILDIR)) == NULL) // Maildir root
     {
-        ret |= mkdir(FILE_PATH_MAILDIR, 0600);
+        ret |= mkdir(FILE_PATH_MAILDIR, 0700);
     }
+    closedir(dir);
 
-    ret |= mkdir(user_root, 0600);
-    ret |= mkdir(user_maildir, 0600);
-    ret |= mkdir(cur_buf, 0600);
-    ret |= mkdir(new_buf, 0600);
-    ret |= mkdir(tmp_buf, 0600);
+    ret |= mkdir(user_root, 0700);
+    ret |= mkdir(user_maildir, 0700);
+    ret |= mkdir(cur_buf, 0700);
+    ret |= mkdir(new_buf, 0700);
+    ret |= mkdir(tmp_buf, 0700);
 
     return ret;
 }

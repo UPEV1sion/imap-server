@@ -39,7 +39,7 @@ enum
 };
 
 static int send_greet(int);
-static int send_capabilities(const char *[MAX_TOK], int);
+static int send_capabilities(char *[MAX_TOK], int);
 static int send_response(int, const char *);
 static int send_logout(int, const char *);
 
@@ -52,7 +52,7 @@ static int send_greet(const int sock)
     return 0;
 }
 
-static int send_capabilities(const char *tok[MAX_TOK], const int sock)
+static int send_capabilities(char *tok[MAX_TOK], const int sock)
 {
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, "%s %s * %s", tok[0], tok[1], SERVER_CAPABILITIES);
@@ -87,75 +87,75 @@ static int send_logout(const int sock, const char *username)
 
     return 0;
 }
+//
+// static int handle_auth_login(const int sock, const char *username)
+// {
+//     if (send_response(sock, SERVER_USERNAME) < 0)
+//     {
+//         return -1;
+//     }
+//     char buffer[BUFFER_SIZE];
+//     if (recv(sock, buffer, sizeof(buffer), 0) < 0)
+//     {
+//         perror("recv");
+//         return -2;
+//     }
+//
+//     char *term = strstr(buffer, "\r\n");
+//     if (term == NULL)
+//     {
+//         return -3;
+//     }
+//     *term = 0;
+//
+//     char decoded_mail[BUFFER_SIZE];
+//     int mail_len;
+//     if ((mail_len = EVP_DecodeBlock(decoded_mail, buffer, (int) strlen(buffer))) < 0) //TODO OK?
+//     {
+//         fprintf(stderr, "Base64 decode failed!");
+//         return -4;
+//     }
+//     decoded_mail[mail_len] = 0;
+//     puts(decoded_mail);
+//
+//     //TODO validate
+//     if (send_response(sock, SERVER_PASSWORD) < 0)
+//     {
+//         return -5;
+//     }
+//     if (recv(sock, buffer, sizeof(buffer), 0) < 0)
+//     {
+//         perror("recv");
+//         return -6;
+//     }
+//     term = strstr(buffer, "\r\n");
+//     if (term == NULL)
+//     {
+//         return -7;
+//     }
+//     *term = 0;
+//
+//     char decoded_pass[BUFFER_SIZE];
+//     int pass_len;
+//     if ((pass_len = EVP_DecodeBlock(decoded_pass, buffer, (int) strlen(buffer))) < 0)
+//     {
+//         fprintf(stderr, "Base64 decode failed!");
+//         return -4;
+//     }
+//     decoded_pass[pass_len] = 0;
+//     puts(decoded_pass);
+//
+//     //TODO
+//
+//
+//     char response[BUFFER_SIZE];
+//     snprintf(response, BUFFER_SIZE, SERVER_LOGIN_OK, username, SERVER_CAPABILITIES);
+//     // if (send_response(sock, response))
+//
+//     return 0;
+// }
 
-static int handle_auth_login(const int sock, const char *username)
-{
-    if (send_response(sock, SERVER_USERNAME) < 0)
-    {
-        return -1;
-    }
-    char buffer[BUFFER_SIZE];
-    if (recv(sock, buffer, sizeof(buffer), 0) < 0)
-    {
-        perror("recv");
-        return -2;
-    }
-
-    char *term = strstr(buffer, "\r\n");
-    if (term == NULL)
-    {
-        return -3;
-    }
-    *term = 0;
-
-    char decoded_mail[BUFFER_SIZE];
-    int mail_len;
-    if ((mail_len = EVP_DecodeBlock(decoded_mail, buffer, (int) strlen(buffer))) < 0) //TODO OK?
-    {
-        fprintf(stderr, "Base64 decode failed!");
-        return -4;
-    }
-    decoded_mail[mail_len] = 0;
-    puts(decoded_mail);
-
-    //TODO validate
-    if (send_response(sock, SERVER_PASSWORD) < 0)
-    {
-        return -5;
-    }
-    if (recv(sock, buffer, sizeof(buffer), 0) < 0)
-    {
-        perror("recv");
-        return -6;
-    }
-    term = strstr(buffer, "\r\n");
-    if (term == NULL)
-    {
-        return -7;
-    }
-    *term = 0;
-
-    char decoded_pass[BUFFER_SIZE];
-    int pass_len;
-    if ((pass_len = EVP_DecodeBlock(decoded_pass, buffer, (int) strlen(buffer))) < 0)
-    {
-        fprintf(stderr, "Base64 decode failed!");
-        return -4;
-    }
-    decoded_pass[pass_len] = 0;
-    puts(decoded_pass);
-
-    //TODO
-
-
-    char response[BUFFER_SIZE];
-    snprintf(response, BUFFER_SIZE, SERVER_LOGIN_OK, username, SERVER_CAPABILITIES);
-    if (send_response(sock, response))
-
-        return 0;
-}
-
-static int handle_login(const int sock, const char *tok[MAX_TOK])
+static int handle_login(const int sock, char *tok[MAX_TOK])
 {
     //TODO validate credentials
 
@@ -167,7 +167,7 @@ static int handle_login(const int sock, const char *tok[MAX_TOK])
     return 0;
 }
 
-static int parse_command(char *tok[MAX_TOK], char *input)
+static int tokenize_command(char *tok[MAX_TOK], char *input)
 {
     char *endline;
     if ((endline = strstr(input, "\r\n")) == NULL)
@@ -193,7 +193,7 @@ static int handle_input(char *input, const int sock)
 {
     int retval = 0;
     char *tok[MAX_TOK] = { NULL };
-    if (parse_command(tok, input) != 0)
+    if (tokenize_command(tok, input) != 0)
     {
         return -1;
     }
@@ -247,7 +247,7 @@ static void* handle_client(void *arg)
         {
             perror("Couldn't read");
             close(sock);
-            return NULL;
+            break;
         }
         handle_input(buffer, sock);
     }
