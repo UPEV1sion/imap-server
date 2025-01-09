@@ -6,7 +6,6 @@
 #include <netinet/in.h>
 #include <pthread.h>
 #include <unistd.h>
-#include <openssl/evp.h>
 #include <string.h>
 
 #include "../helper/helper.h"
@@ -30,6 +29,10 @@
 #define CLIENT_LOGOUT "LOGOUT"
 #define CLIENT_CAPABILITY "CAPABILITY"
 #define CLIENT_LIST "LIST"
+#define CLIENT_STORE "STORE"
+#define CLIENT_FIND "FIND"
+#define CLIENT_SEARCH "SEARCH"
+#define CLIENT_FETCH "FETCH"
 
 enum
 {
@@ -159,6 +162,7 @@ static int handle_login(const int sock, char *tok[MAX_TOK])
 {
     //TODO validate credentials
 
+
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_LOGIN_OK, tok[0], SERVER_CAPABILITIES);
     if (send_response(sock, buffer) < 0) return -1;
@@ -189,6 +193,13 @@ static int tokenize_command(char *tok[MAX_TOK], char *input)
     return 0;
 }
 
+static int handle_search(const int sock, char *tok[MAX_TOK])
+{
+
+
+    return 0;
+}
+
 static int handle_input(char *input, const int sock)
 {
     int retval = 0;
@@ -213,7 +224,19 @@ static int handle_input(char *input, const int sock)
     }
     else if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0)
     {
-        handle_login(sock, tok);
+        retval = handle_login(sock, tok);
+    }
+    else if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
+    {
+        retval = handle_search(sock, tok);
+    }
+    else if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
+    {
+
+    }
+    else if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
+    {
+
     }
     // else if (strncasecmp(command, CLIENT_AUTH_LOGIN, sizeof(CLIENT_AUTH_LOGIN) - 1) == 0)
     // {
@@ -272,14 +295,23 @@ static void accept_incoming(const int sock)
             free(user_sock);
             continue;
         }
-        pthread_t thread_id;
-        if (pthread_create(&thread_id, NULL, handle_client, user_sock) != 0)
+        // pthread_t thread_id;
+        // if (pthread_create(&thread_id, NULL, handle_client, user_sock) != 0)
+        // {
+        //     perror("Error creating thread");
+        //     close(*user_sock);
+        //     free(user_sock);
+        // }
+        // pthread_detach(thread_id);
+        pid_t pid;
+        if ((pid = fork()) < 0)
         {
-            perror("Error creating thread");
-            close(*user_sock);
+            perror("Couldn't fork");
             free(user_sock);
+            continue;
         }
-        pthread_detach(thread_id);
+
+
     }
 }
 

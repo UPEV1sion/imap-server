@@ -47,7 +47,7 @@ static void rec_traverse_maildir(const char *path)
         else if (S_ISDIR(file_stat.st_mode))
         {
             rec_traverse_maildir(full_path);
-        }
+        } //FIXME
         printf("Files on: %s: %zu\n", full_path, file_count);
     }
     closedir(dir);
@@ -88,4 +88,11 @@ int maildir_create(const char *name)
     ret |= mkdir(tmp_buf, 0700);
 
     return ret;
+}
+
+char* maildir_search(const char *name)
+{
+
+
+    return NULL;
 }

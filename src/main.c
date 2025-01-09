@@ -15,9 +15,9 @@
 int main(const int argc, char *argv[])
 {
 
-    maildir_create("Emanuel");
-    maildir_list("Emanuel");
+    // maildir_create("Emanuel");
+    // maildir_list("Emanuel");
 
-    // start_server(parse_arguments(argc, argv));
+    start_server(parse_arguments(argc, argv));
     return 0;
 }

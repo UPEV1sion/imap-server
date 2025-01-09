@@ -6,3 +6,4 @@
 
 int maildir_create(const char *name);
 char* maildir_list(const char *name);
+char* maildir_search(const char *name);

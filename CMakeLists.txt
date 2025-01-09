@@ -17,6 +17,5 @@ set(FILE_PATH_MAILDIR "${CMAKE_SOURCE_DIR}/home")
 add_definitions(-DFILE_PATH_MAILDIR="${FILE_PATH_MAILDIR}")
 
 add_compile_options(-Wall -Wextra -Wpedantic -Werror)
-find_package(OpenSSL REQUIRED)
 
-target_link_libraries(IMAP_Server pthread OpenSSL::Crypto)
+target_link_libraries(IMAP_Server pthread)
