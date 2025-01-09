@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cli.h"
+#include "../helper/helper.h"
 
 //
 // Created by escha on 03.01.2025.
@@ -13,50 +14,18 @@
 
 enum
 {
-    ERR_NULL_STR     = -1,
-    ERR_PARTIAL_CONV = -2,
-    ERR_RANGE        = -3,
-    ERR_INVALID_ARG  = -4,
-    ERR_INVALID_OPT  = -5,
+    ERR_INVALID_ARG  = -1,
+    ERR_INVALID_OPT  = -2,
 };
-
-static int parse_signed_number(const char *str, const ssize_t upper_bound)
-{
-    if (optarg == NULL) return ERR_NULL_STR;
-
-    char *end_ptr;
-
-    const long temp = strtol(str, &end_ptr, 10);
-
-    if (str == end_ptr)
-    {
-        perror("strtol");
-        return ERR_NULL_STR;
-    }
-
-    if (errno == ERANGE || temp < 0 || temp > upper_bound)
-    {
-        errno = ERANGE;
-        perror("strtol");
-        return ERR_RANGE;
-    }
-
-    if (*end_ptr != 0)
-    {
-        fprintf(stderr, "Invalid IP Block (Partial convertion): %s", str);
-        return ERR_PARTIAL_CONV;
-    }
-
-    return (int) temp;
-}
 
 static int parse_ip_address(union IPv4Address *address)
 {
     if (optarg == NULL) return ERR_NULL_STR;
     char *save_ptr;
-    char *arg = optarg;
+    char *arg_copy = strdup(optarg);
 
-    const char *token = strtok_r(arg, ".", &save_ptr);
+
+    const char *token = strtok_r(arg_copy, ".", &save_ptr);
     for (int i = 3; i >= 0 && token != NULL; --i)
     {
         const int ret = parse_signed_number(token, UINT8_MAX);
@@ -64,6 +33,8 @@ static int parse_ip_address(union IPv4Address *address)
         address->blocks[i] = (uint8_t) ret;
         token              = strtok_r(NULL, ".", &save_ptr);
     }
+
+    free(arg_copy);
 
     return 0;
 }
@@ -73,7 +44,7 @@ ServerConfig parse_arguments(const int argc, char *argv[])
     ServerConfig conf =
     {
         .address.ip_address = INADDR_ANY,
-        .port = 143
+        .port = 8081
     };
 
     int c;

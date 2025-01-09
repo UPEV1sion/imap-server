@@ -1,13 +1,15 @@
+#include "server.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <unistd.h>
-
-#include "server.h"
-
+#include <openssl/evp.h>
 #include <string.h>
+
+#include "../helper/helper.h"
 
 //
 // Created by escha on 30.12.2024.
@@ -23,25 +25,21 @@
 #define SERVER_LOGOUT "* BYE IMAP4rev1 server terminating connection\r\n%s OK LOGOUT completed"
 
 /*---------Client---------*/
+#define CLIENT_LOGIN "LOGIN"
 #define CLIENT_AUTH_LOGIN "AUTHENTICATE LOGIN"
 #define CLIENT_LOGOUT "LOGOUT"
 #define CLIENT_CAPABILITY "CAPABILITY"
+#define CLIENT_LIST "LIST"
 
 enum
 {
+    MAX_TOK = 100,
     QUEUE_SIZE  = 5,
     BUFFER_SIZE = 1024
 };
 
-#define assertmsg(cond, msg) do{ \
-    if(!(cond)) {                \
-        fprintf(stderr, msg);    \
-        exit(1);                 \
-    }                            \
-} while(0)
-
 static int send_greet(int);
-static int send_capabilities(const char *, int);
+static int send_capabilities(const char *[MAX_TOK], int);
 static int send_response(int, const char *);
 static int send_logout(int, const char *);
 
@@ -54,10 +52,10 @@ static int send_greet(const int sock)
     return 0;
 }
 
-static int send_capabilities(const char *input, const int sock)
+static int send_capabilities(const char *tok[MAX_TOK], const int sock)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, sizeof buffer, "%s * %s", input, SERVER_CAPABILITIES);
+    snprintf(buffer, sizeof buffer, "%s %s * %s", tok[0], tok[1], SERVER_CAPABILITIES);
     if (send_response(sock, buffer) < 0)
     {
         return -1;
@@ -81,18 +79,16 @@ static int send_response(const int sock, const char *response)
     return 0;
 }
 
-static int send_logout(const int sock, const char *input)
+static int send_logout(const int sock, const char *username)
 {
-    char *input_copy = strdup(input);
-    *strstr(input_copy, " ") = 0;
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, sizeof buffer, SERVER_LOGOUT, input_copy);
+    snprintf(buffer, sizeof buffer, SERVER_LOGOUT, username);
     if (send_response(sock, buffer) < 0) return -1;
-    free(input_copy);
+
     return 0;
 }
 
-static int handle_login(const int sock)
+static int handle_auth_login(const int sock, const char *username)
 {
     if (send_response(sock, SERVER_USERNAME) < 0)
     {
@@ -104,38 +100,132 @@ static int handle_login(const int sock)
         perror("recv");
         return -2;
     }
+
+    char *term = strstr(buffer, "\r\n");
+    if (term == NULL)
+    {
+        return -3;
+    }
+    *term = 0;
+
+    char decoded_mail[BUFFER_SIZE];
+    int mail_len;
+    if ((mail_len = EVP_DecodeBlock(decoded_mail, buffer, (int) strlen(buffer))) < 0) //TODO OK?
+    {
+        fprintf(stderr, "Base64 decode failed!");
+        return -4;
+    }
+    decoded_mail[mail_len] = 0;
+    puts(decoded_mail);
+
     //TODO validate
     if (send_response(sock, SERVER_PASSWORD) < 0)
     {
-        return -3;
+        return -5;
     }
     if (recv(sock, buffer, sizeof(buffer), 0) < 0)
     {
         perror("recv");
+        return -6;
+    }
+    term = strstr(buffer, "\r\n");
+    if (term == NULL)
+    {
+        return -7;
+    }
+    *term = 0;
+
+    char decoded_pass[BUFFER_SIZE];
+    int pass_len;
+    if ((pass_len = EVP_DecodeBlock(decoded_pass, buffer, (int) strlen(buffer))) < 0)
+    {
+        fprintf(stderr, "Base64 decode failed!");
         return -4;
     }
-    // snprintf(buffer, sizeof(buffer), LOGIN_OK, );
+    decoded_pass[pass_len] = 0;
+    puts(decoded_pass);
+
+    //TODO
+
+
+    char response[BUFFER_SIZE];
+    snprintf(response, BUFFER_SIZE, SERVER_LOGIN_OK, username, SERVER_CAPABILITIES);
+    if (send_response(sock, response))
+
+        return 0;
+}
+
+static int handle_login(const int sock, const char *tok[MAX_TOK])
+{
+    //TODO validate credentials
+
+    char buffer[BUFFER_SIZE];
+    snprintf(buffer, BUFFER_SIZE, SERVER_LOGIN_OK, tok[0], SERVER_CAPABILITIES);
+    if (send_response(sock, buffer) < 0) return -1;
+
+
     return 0;
 }
 
-static int handle_input(const char *input, const int sock)
+static int parse_command(char *tok[MAX_TOK], char *input)
 {
-    const char *command = strstr(input, " ") + 1;
-    *strstr(input, "\r\n") = 0;
-    if (strncmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
+    char *endline;
+    if ((endline = strstr(input, "\r\n")) == NULL)
     {
-        send_capabilities(input, sock);
+        return -1;
     }
-    else if (strncmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
+    *endline = 0;
+
+    char *save_ptr;
+
+    char *input_tok = strtok_r(input, " ", &save_ptr);
+    for (int i = 0; i < MAX_TOK && input_tok; ++i)
     {
-        send_logout(sock, input);
-    }
-    else if (strncmp(command, CLIENT_AUTH_LOGIN, sizeof(CLIENT_AUTH_LOGIN) -1) == 0)
-    {
-        handle_login(sock);
+        tok[i] = input_tok;
+        input_tok = strtok_r(NULL, " ", &save_ptr);
     }
 
+
     return 0;
+}
+
+static int handle_input(char *input, const int sock)
+{
+    int retval = 0;
+    char *tok[MAX_TOK] = { NULL };
+    if (parse_command(tok, input) != 0)
+    {
+        return -1;
+    }
+
+    const char *username = tok[0];
+    const char *command = tok[1];
+
+    puts(command);
+    fflush(stdout);
+    if (strncasecmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
+    {
+        retval = send_capabilities(tok, sock);
+    }
+    else if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
+    {
+        retval = send_logout(sock, username);
+    }
+    else if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0)
+    {
+        handle_login(sock, tok);
+    }
+    // else if (strncasecmp(command, CLIENT_AUTH_LOGIN, sizeof(CLIENT_AUTH_LOGIN) - 1) == 0)
+    // {
+    //     retval = handle_auth_login(sock, username);
+    // }
+    else if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
+    {
+    }
+
+
+
+    return retval;
 }
 
 static void* handle_client(void *arg)

@@ -12,7 +12,16 @@ enum
     BUFFER_SIZE = 256
 };
 
-int create_maildir(const char *name)
+char* maildir_list(const char *name)
+{
+    char buffer[BUFFER_SIZE];
+    snprintf(buffer, BUFFER_SIZE, "%s/%s", FILE_PATH_MAILDIR, name);
+
+
+
+}
+
+int maildir_create(const char *name)
 {
     int ret = 0;
 

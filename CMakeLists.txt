@@ -8,12 +8,15 @@ add_executable(IMAP_Server src/main.c
         src/server/server.h
         src/maildir/maildir.c
         src/maildir/maildir.h
-        src/CLI/cli.c
-        src/CLI/cli.h)
+        src/cli/cli.c
+        src/cli/cli.h
+        src/helper/helper.c
+        src/helper/helper.h)
 
 set(FILE_PATH_MAILDIR "${CMAKE_SOURCE_DIR}/home")
 add_definitions(-DFILE_PATH_MAILDIR="${FILE_PATH_MAILDIR}")
 
 add_compile_options(-Wall -Wextra -Wpedantic -Werror)
+find_package(OpenSSL REQUIRED)
 
-target_link_libraries(IMAP_Server pthread)
+target_link_libraries(IMAP_Server pthread OpenSSL::Crypto)
