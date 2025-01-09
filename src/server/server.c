@@ -38,11 +38,19 @@ enum
 {
     MAX_TOK = 100,
     QUEUE_SIZE  = 5,
-    BUFFER_SIZE = 1024
+    BUFFER_SIZE = 1024,
+    MAX_USER_SIZE = 256,
 };
 
+typedef struct
+{
+    int sock;
+    char username[MAX_USER_SIZE];
+    time_t timestamp;
+} Session;
+
 static int send_greet(int);
-static int send_capabilities(char *[MAX_TOK], int);
+static int send_capabilities(int, char *[MAX_TOK]);
 static int send_response(int, const char *);
 static int send_logout(int, const char *);
 
@@ -55,7 +63,7 @@ static int send_greet(const int sock)
     return 0;
 }
 
-static int send_capabilities(char *tok[MAX_TOK], const int sock)
+static int send_capabilities(const int sock, char *tok[MAX_TOK])
 {
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, "%s %s * %s", tok[0], tok[1], SERVER_CAPABILITIES);
@@ -158,14 +166,19 @@ static int send_logout(const int sock, const char *username)
 //     return 0;
 // }
 
-static int handle_login(const int sock, char *tok[MAX_TOK])
+static int handle_login(Session *session, char *tok[MAX_TOK])
 {
     //TODO validate credentials
 
+    const char *start_username = tok[2];
+    char *end_username = strstr(start_username, "@");
+    if (end_username == NULL) return -1;
+    *end_username = 0;
+    strncpy(session->username, start_username, MAX_USER_SIZE);
 
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_LOGIN_OK, tok[0], SERVER_CAPABILITIES);
-    if (send_response(sock, buffer) < 0) return -1;
+    if (send_response(session->sock, buffer) < 0) return -2;
 
 
     return 0;
@@ -200,7 +213,7 @@ static int handle_search(const int sock, char *tok[MAX_TOK])
     return 0;
 }
 
-static int handle_input(char *input, const int sock)
+static int handle_input(char *input, Session *session)
 {
     int retval = 0;
     char *tok[MAX_TOK] = { NULL };
@@ -216,19 +229,19 @@ static int handle_input(char *input, const int sock)
     fflush(stdout);
     if (strncasecmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
     {
-        retval = send_capabilities(tok, sock);
-    }
-    else if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
-    {
-        retval = send_logout(sock, username);
+        retval = send_capabilities(session->sock, tok);
     }
     else if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0)
     {
-        retval = handle_login(sock, tok);
+        retval = handle_login(session, tok);
+    }
+    else if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
+    {
+        retval = send_logout(session->sock, username);
     }
     else if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
     {
-        retval = handle_search(sock, tok);
+        retval = handle_search(session->sock, tok);
     }
     else if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
     {
@@ -253,12 +266,11 @@ static int handle_input(char *input, const int sock)
 
 static void* handle_client(void *arg)
 {
-    const int sock = *(int *) arg;
-    free(arg);
+    Session *session = arg;
 
-    if (send_greet(sock) < 0)
+    if (send_greet(session->sock) < 0)
     {
-        close(sock);
+        close(session->sock);
         return NULL;
         //TODO
     }
@@ -266,13 +278,14 @@ static void* handle_client(void *arg)
     for (;;)
     {
         char buffer[BUFFER_SIZE] = {0};
-        if (recv(sock, buffer, BUFFER_SIZE, 0) == -1)
+        if (recv(session->sock, buffer, BUFFER_SIZE, 0) == -1)
         {
             perror("Couldn't read");
-            close(sock);
+            close(session->sock);
+            free(session);
             break;
         }
-        handle_input(buffer, sock);
+        handle_input(buffer, session);
     }
 
 
@@ -283,34 +296,27 @@ static void accept_incoming(const int sock)
 {
     for (;;)
     {
-        int *user_sock = malloc(sizeof(int));
-        if (user_sock == NULL)
+        Session *session = malloc(sizeof(Session));
+        if (session == NULL)
         {
             perror("Couldn't allocate sock");
             continue;
         }
-        if ((*user_sock = accept(sock, NULL, NULL)) == -1)
+        if ((session->sock = accept(sock, NULL, NULL)) == -1)
         {
             perror("Couldn't accept connection");
-            free(user_sock);
+            free(session);
             continue;
         }
-        // pthread_t thread_id;
-        // if (pthread_create(&thread_id, NULL, handle_client, user_sock) != 0)
-        // {
-        //     perror("Error creating thread");
-        //     close(*user_sock);
-        //     free(user_sock);
-        // }
-        // pthread_detach(thread_id);
-        pid_t pid;
-        if ((pid = fork()) < 0)
+        session->timestamp = time(NULL);
+        pthread_t thread_id;
+        if (pthread_create(&thread_id, NULL, handle_client, session) != 0)
         {
-            perror("Couldn't fork");
-            free(user_sock);
-            continue;
+            perror("Error creating thread");
+            close(session->sock);
+            free(session);
         }
-
+        pthread_detach(thread_id);
 
     }
 }

@@ -5,6 +5,8 @@
 
 #include "maildir.h"
 
+#include <stdbool.h>
+
 
 //
 // Created by escha on 30.12.2024.
@@ -13,7 +15,7 @@
 enum
 {
     BUFFER_SIZE = 256,
-    FULL_PATH_SIZE = 1024
+    FULL_PATH_SIZE = 512
 };
 
 static void rec_traverse_maildir(const char *path)
@@ -27,6 +29,7 @@ static void rec_traverse_maildir(const char *path)
     }
 
     size_t file_count = 0;
+    bool has_subdirs = false;
 
     while ((user_entry = readdir(dir)) != NULL)
     {
@@ -46,9 +49,13 @@ static void rec_traverse_maildir(const char *path)
         }
         else if (S_ISDIR(file_stat.st_mode))
         {
+            has_subdirs = true;
             rec_traverse_maildir(full_path);
-        } //FIXME
-        printf("Files on: %s: %zu\n", full_path, file_count);
+        }
+    }
+    if (!has_subdirs)
+    {
+        printf("Files on: %s: %zu\n", path, file_count);
     }
     closedir(dir);
 }
