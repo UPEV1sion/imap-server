@@ -5,5 +5,6 @@
 //
 
 int maildir_create(const char *name);
-char* maildir_list(const char *name);
+char* maildir_list(const char *reference, const char *pattern, const char *attribute);
 char* maildir_search(const char *name);
+int maildir_store(const char *path, char *message_set, const char *flag_action, const char *flags);

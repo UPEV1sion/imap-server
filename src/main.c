@@ -16,7 +16,14 @@ int main(const int argc, char *argv[])
 {
 
     // maildir_create("Emanuel");
-    // maildir_list("Emanuel");
+    // maildir_list("Emanuel", "*", NULL);
+
+    char buffer[1024];
+    snprintf(buffer, 1024, "%s/Emanuel/Maildir/new", FILE_PATH_MAILDIR);
+    char msg_set[] = "1,2,3";
+    char flag[] = "+FLAGS";
+    char flags[] = "(\\Seen \\Flagged)";
+    maildir_store(buffer, msg_set, flag, flags);
 
     start_server(parse_arguments(argc, argv));
     return 0;

@@ -4,6 +4,7 @@
 
 #include "helper.h"
 
+#include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,9 +51,8 @@ char* parse_email_id(char *email)
             const char *start_id = strstr(tok, "<") + 1;
             const char *end_id = strstr(tok, "@");
             const ptrdiff_t id_len = end_id - start_id;
-            char *ret = malloc(id_len);
-            assertmsg(ret, "malloc failed");
-            memcpy(ret, start_id, id_len);
+            char *ret = strndup(start_id, id_len);
+            if (!ret) return NULL;
 
             return ret;
         }

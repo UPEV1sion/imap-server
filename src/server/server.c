@@ -7,6 +7,8 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <string.h>
+#include <openssl/evp.h>
+#include <regex.h>
 
 #include "../helper/helper.h"
 
@@ -195,13 +197,31 @@ static int tokenize_command(char *tok[MAX_TOK], char *input)
 
     char *save_ptr;
 
-    char *input_tok = strtok_r(input, " ", &save_ptr);
-    for (int i = 0; i < MAX_TOK && input_tok; ++i)
-    {
-        tok[i] = input_tok;
-        input_tok = strtok_r(NULL, " ", &save_ptr);
-    }
+    // char *input_tok = strtok_r(input, " ", &save_ptr);
+    // for (int i = 0; i < MAX_TOK && input_tok; ++i)
+    // {
+    //     tok[i] = input_tok;
+    //     input_tok = strtok_r(NULL, " ", &save_ptr);
+    // }
 
+    regex_t regex;
+    regmatch_t matches[1];
+
+    if (regcomp(&regex, "\\(.*?\\)|\\S+", REG_EXTENDED))
+    {
+        fprintf(stderr, "Regex compilation failed!");
+        return -1;
+    }
+    char *cursor = input;
+    uint32_t i = 0;
+    while (regexec(&regex, cursor, 1, matches, 0) == 0) {
+        const regoff_t size = matches[0].rm_eo - matches[0].rm_so;
+        printf("Token: %.*s\n", size, cursor + matches[0].rm_so);
+        tok[i++] = strndup(cursor + matches[0].rm_so, size);
+        if (i >= MAX_TOK) break;
+        cursor += matches[0].rm_eo;
+    }
+    regfree(&regex);
 
     return 0;
 }
@@ -211,6 +231,14 @@ static int handle_search(const int sock, char *tok[MAX_TOK])
 
 
     return 0;
+}
+
+static void free_toks(char *tok[MAX_TOK])
+{
+    while (*tok)
+    {
+        free(*tok++);
+    }
 }
 
 static int handle_input(char *input, Session *session)
@@ -259,7 +287,7 @@ static int handle_input(char *input, Session *session)
     {
     }
 
-
+    free_toks(tok);
 
     return retval;
 }
@@ -270,7 +298,9 @@ static void* handle_client(void *arg)
 
     if (send_greet(session->sock) < 0)
     {
+        fprintf(stderr, "Failed to send greet");
         close(session->sock);
+        free(session);
         return NULL;
         //TODO
     }
@@ -317,7 +347,6 @@ static void accept_incoming(const int sock)
             free(session);
         }
         pthread_detach(thread_id);
-
     }
 }
 
