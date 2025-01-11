@@ -7,7 +7,6 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <string.h>
-#include <openssl/evp.h>
 #include <regex.h>
 
 #include "../helper/helper.h"
@@ -245,10 +244,7 @@ static int handle_input(char *input, Session *session)
 {
     int retval = 0;
     char *tok[MAX_TOK] = { NULL };
-    if (tokenize_command(tok, input) != 0)
-    {
-        return -1;
-    }
+    if (tokenize_command(tok, input) != 0) return -1;
 
     const char *username = tok[0];
     const char *command = tok[1];
