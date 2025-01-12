@@ -50,10 +50,11 @@ enum TraversalAttributes
 #define S_REPLACE_FLAGS "=FLAGS"
 
 /*--------STORE:Flags--------*/
+#define FLAG_COUNT 4
 #define S_SEEN "\\Seen"
 #define S_FLAGGED "\\Flagged"
 #define S_DELETE "\\Deleted"
-#define S_REPLIED "\\Flagged"
+#define S_REPLIED "\\Replied"
 
 /*--------STORE:Internal Flags--------*/
 #define S_SEEN_FLAG 'S'
@@ -181,8 +182,7 @@ char* maildir_search(const char *name)
 
 static int email_comp(const void *this, const void *that)
 {
-
-    const Email *first_email = this;
+    const Email *first_email  = this;
     const Email *second_email = that;
 
     return (int) ((first_email->timestamp - second_email->timestamp) % INT_MAX);
@@ -233,60 +233,162 @@ static int order_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
     return mail_count;
 }
 
-static int move_new_to_cur(Email emails[MAX_EMAILS_PER_DIR], const uint32_t message_nums[MAX_EMAILS_PER_DIR], const uint32_t num_messages)
+static int add_flags_to_name(const Email *email, const char *flags)
 {
+    char *old_flag_start = strstr(email->path, ";");
+    if (!old_flag_start) return 1;
+
+    old_flag_start++; //Actual start of the flags
+
+    char old_file_name[BUFFER_SIZE + 1];
+    strncpy(old_file_name, email->path, BUFFER_SIZE);
+    old_file_name[BUFFER_SIZE] = 0;
+
+    for (int i = 0; i < FLAG_COUNT; ++i) //write all new flags to name
+    {
+        const char current_new_flag = flags[i];
+        if (current_new_flag != '_') old_flag_start[i] = current_new_flag;
+    }
+
+    rename(old_file_name, email->path);
+
+    return 0;
+}
+
+static int change_path_and_flags(
+    const Email (*emails)[MAX_EMAILS_PER_DIR],
+    const uint32_t message_nums[MAX_EMAILS_PER_DIR],
+    const uint32_t num_messages,
+    const char *new_maildir_dir,
+    const char *flags)
+{
+    const Email *email_array = *emails;
     for (int mail_num = 0; mail_num < num_messages; ++mail_num)
     {
-        const Email current_email = emails[mail_num];
+        const size_t mail_index    = message_nums[mail_num] - 1; //0 indexing...
+        const Email *current_email = email_array + mail_index;
         char old_path[FULL_PATH_SIZE];
-        strncpy(old_path, current_email.path, FULL_PATH_SIZE);
-        char *new_start = strstr(current_email.path, "/new");
-        if (new_start == NULL) return -1;
+        strncpy(old_path, current_email->path, FULL_PATH_SIZE);
+        old_path[FULL_PATH_SIZE - 1] = 0;
+        char *current_dir = strstr(current_email->path, ":") - 5; //dir name starts 4 chars before the file name
+        if (current_dir == NULL) return -1;
 
-        memcpy(new_start, "/cur", 4);
-        rename(old_path, current_email.path);
+        if (new_maildir_dir)
+        {
+            memcpy(current_dir, new_maildir_dir, 4);
+        }
+        add_flags_to_name(current_email->path, flags);
+        rename(old_path, current_email->path);
     }
 
     return 0;
 }
 
-static int maildir_store_flags(const char *path, const uint32_t message_nums[MAX_EMAILS_PER_DIR], const char *flags)
+static int maildir_store_flags( //TODO rename
+    const Email (*emails_ptr)[MAX_EMAILS_PER_DIR],
+    const uint32_t message_nums[MAX_EMAILS_PER_DIR],
+    const size_t message_count,
+    const char *user_flags)
 {
-    Email emails[MAX_EMAILS_PER_DIR] = {0};
+    int retval = 0;
 
-    int mail_count;
-    if ((mail_count = order_mails(path, emails)) < 0) return mail_count;
+    const char deleted_flag = user_flags[0];
+    const char flagged_flag = user_flags[1];
+    const char replied_flag = user_flags[2];
+    const char seen_flag    = user_flags[3];
 
-    if (strstr(flags, S_SEEN) || strstr(flags, S_FLAGGED)) // new to cur
+    if (seen_flag != '_' || replied_flag != '_')
     {
-        move_new_to_cur(emails, message_nums, mail_count);
+        retval |= change_path_and_flags(emails_ptr, message_nums, message_count, "/cur", user_flags);
+    }
+    if (flagged_flag != '_' || deleted_flag != '_')
+    {
+        retval |= change_path_and_flags(emails_ptr, message_nums, message_count, NULL, user_flags);
     }
 
+    return retval;
+}
+
+static int maildir_remove_flags(
+    const Email (*emails)[MAX_EMAILS_PER_DIR],
+    const uint32_t message_nums[MAX_EMAILS_PER_DIR],
+    const size_t message_count,
+    const char *user_flags)
+{
+    const char deleted_flag = user_flags[0];
+    const char flagged_flag = user_flags[1];
+    const char replied_flag = user_flags[2];
+    const char seen_flag    = user_flags[3];
+
+
     return 0;
+}
+
+static size_t parse_message_set(uint32_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR], char *message_set)
+{
+    char *save_ptr;
+    const char *tok        = strtok_r(message_set, ",", &save_ptr);
+    uint32_t *message_nums = *message_nums_ptr;
+    size_t num_messages    = 0;
+    for (int i = 0; i < MAX_EMAILS_PER_DIR && tok; ++i)
+    {
+        message_nums[i] = *tok - '0';
+        tok             = strtok_r(NULL, ",", &save_ptr);
+        num_messages++;
+    }
+
+    return num_messages;
+}
+
+static int handle_flag_input(
+    const char *flag_action,
+    const Email (*emails)[MAX_EMAILS_PER_DIR],
+    uint32_t message_nums[MAX_EMAILS_PER_DIR],
+    const size_t message_count,
+    const char *internal_flags)
+{
+    if (strncmp(flag_action, S_ADD_FLAGS, sizeof(S_ADD_FLAGS) - 1) == 0)
+    {
+        return maildir_store_flags(emails, message_nums, message_count, internal_flags);
+    }
+    if (strncmp(flag_action, S_REMOVE_FLAGS, sizeof(S_REMOVE_FLAGS) - 1) == 0)
+    {
+        return maildir_remove_flags(emails, message_nums, message_count, internal_flags);
+    }
+    if (strncmp(flag_action, S_REPLACE_FLAGS, sizeof(S_REPLACE_FLAGS) - 1) == 0)
+    {
+    }
+
+    return -1;
 }
 
 int maildir_store(const char *path, char *message_set, const char *flag_action, const char *flags)
 {
     uint32_t message_nums[MAX_EMAILS_PER_DIR] = {0};
-    char *save_ptr;
-    const char *tok = strtok_r(message_set, ",", &save_ptr);
-    for (int i = 0; i < MAX_EMAILS_PER_DIR && tok; ++i)
+    const size_t message_count                = parse_message_set(&message_nums, message_set);
+
+    const char *seen_start    = strstr(flags, S_SEEN);
+    const char *flagged_start = strstr(flags, S_FLAGGED);
+    const char *replied_start = strstr(flags, S_REPLIED);
+    const char *delete_start  = strstr(flags, S_DELETE);
+
+    const char internal_flags[FLAG_COUNT + 1] = {
+        // flag format
+        delete_start ? 'D' : '_',
+        flagged_start ? 'F' : '_',
+        replied_start ? 'R' : '_',
+        seen_start ? 'S' : '_',
+        0
+    };
+
+    Email emails[MAX_EMAILS_PER_DIR] = {0};
+    int mail_count;
+    if ((mail_count = order_mails(path, emails)) < 0) return mail_count;
+    if (mail_count < message_count)
     {
-        message_nums[i] = *tok - '0';
-        tok             = strtok_r(NULL, ",", &save_ptr);
+        fprintf(stderr, "Message quantity too large!");
+        return -1;
     }
 
-    if (strncmp(flag_action, S_ADD_FLAGS, sizeof(S_ADD_FLAGS) - 1) == 0)
-    {
-        maildir_store_flags(path, message_nums, flags);
-    }
-    else if (strncmp(flag_action, S_REMOVE_FLAGS, sizeof(S_REMOVE_FLAGS) - 1) == 0)
-    {
-    }
-    else if (strncmp(flag_action, S_REPLACE_FLAGS, sizeof(S_REPLACE_FLAGS) - 1) == 0)
-    {
-    }
-
-
-    return 0;
+    return handle_flag_input(flag_action, &emails, message_nums, message_count, internal_flags);
 }

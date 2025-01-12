@@ -13,6 +13,11 @@ enum
     ERR_RANGE        = -3,
 };
 
+enum
+{
+    MAX_TOK = 100
+};
+
 #define assertmsg(cond, msg) do{ \
     if(!(cond)) {                \
         fprintf(stderr, msg);    \
@@ -22,3 +27,5 @@ enum
 
 int parse_signed_number(const char *str, ssize_t upper_bound);
 char* parse_email_id(char *email);
+int tokenize_string(char *tok[MAX_TOK], char *input);
+void free_toks(char *tok[MAX_TOK]);

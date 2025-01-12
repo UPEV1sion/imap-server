@@ -7,7 +7,6 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <string.h>
-#include <regex.h>
 
 #include "../helper/helper.h"
 
@@ -37,7 +36,6 @@
 
 enum
 {
-    MAX_TOK = 100,
     QUEUE_SIZE  = 5,
     BUFFER_SIZE = 1024,
     MAX_USER_SIZE = 256,
@@ -104,19 +102,19 @@ static int send_logout(const int sock, const char *username)
 // {
 //     if (send_response(sock, SERVER_USERNAME) < 0)
 //     {
-//         return -1;
+//         return -1;____;
 //     }
 //     char buffer[BUFFER_SIZE];
 //     if (recv(sock, buffer, sizeof(buffer), 0) < 0)
 //     {
 //         perror("recv");
-//         return -2;
+//         return -2;____;
 //     }
 //
 //     char *term = strstr(buffer, "\r\n");
 //     if (term == NULL)
 //     {
-//         return -3;
+//         return -3;D___;
 //     }
 //     *term = 0;
 //
@@ -185,45 +183,6 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
     return 0;
 }
 
-static int tokenize_command(char *tok[MAX_TOK], char *input)
-{
-    char *endline;
-    if ((endline = strstr(input, "\r\n")) == NULL)
-    {
-        return -1;
-    }
-    *endline = 0;
-
-    char *save_ptr;
-
-    // char *input_tok = strtok_r(input, " ", &save_ptr);
-    // for (int i = 0; i < MAX_TOK && input_tok; ++i)
-    // {
-    //     tok[i] = input_tok;
-    //     input_tok = strtok_r(NULL, " ", &save_ptr);
-    // }
-
-    regex_t regex;
-    regmatch_t matches[1];
-
-    if (regcomp(&regex, "\\(.*?\\)|\\S+", REG_EXTENDED))
-    {
-        fprintf(stderr, "Regex compilation failed!");
-        return -1;
-    }
-    char *cursor = input;
-    uint32_t i = 0;
-    while (regexec(&regex, cursor, 1, matches, 0) == 0) {
-        const regoff_t size = matches[0].rm_eo - matches[0].rm_so;
-        printf("Token: %.*s\n", size, cursor + matches[0].rm_so);
-        tok[i++] = strndup(cursor + matches[0].rm_so, size);
-        if (i >= MAX_TOK) break;
-        cursor += matches[0].rm_eo;
-    }
-    regfree(&regex);
-
-    return 0;
-}
 
 static int handle_search(const int sock, char *tok[MAX_TOK])
 {
@@ -232,19 +191,12 @@ static int handle_search(const int sock, char *tok[MAX_TOK])
     return 0;
 }
 
-static void free_toks(char *tok[MAX_TOK])
-{
-    while (*tok)
-    {
-        free(*tok++);
-    }
-}
 
 static int handle_input(char *input, Session *session)
 {
     int retval = 0;
     char *tok[MAX_TOK] = { NULL };
-    if (tokenize_command(tok, input) != 0) return -1;
+    if (tokenize_string(tok, input) != 0) return -1;
 
     const char *username = tok[0];
     const char *command = tok[1];
@@ -275,7 +227,7 @@ static int handle_input(char *input, Session *session)
     {
 
     }
-    // else if (strncasecmp(command, CLIENT_AUTH_LOGIN, sizeof(CLIENT_AUTH_LOGIN) - 1) == 0)
+    // else if (strncasecmp(command, CLIENT_AUTH_LOGIN, sizeof(CLIENT_AUTH_LOGIN) - 1;____) == 0)
     // {
     //     retval = handle_auth_login(sock, username);
     // }
