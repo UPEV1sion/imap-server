@@ -5,6 +5,9 @@
 #include <string.h>
 
 #include "cli.h"
+
+#include <stdint.h>
+
 #include "../helper/helper.h"
 
 //

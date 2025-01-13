@@ -15,7 +15,8 @@ enum
 
 enum
 {
-    MAX_TOK = 100
+    MAX_TOK = 100,
+    BUFFER_SIZE = 512
 };
 
 #define assertmsg(cond, msg) do{ \

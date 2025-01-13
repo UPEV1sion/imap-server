@@ -8,7 +8,7 @@
 #include <unistd.h>
 #include <string.h>
 
-#include "../helper/helper.h"
+#include "../maildir/maildir.h"
 
 //
 // Created by escha on 30.12.2024.
@@ -37,16 +37,7 @@
 enum
 {
     QUEUE_SIZE  = 5,
-    BUFFER_SIZE = 1024,
-    MAX_USER_SIZE = 256,
 };
-
-typedef struct
-{
-    int sock;
-    char username[MAX_USER_SIZE];
-    time_t timestamp;
-} Session;
 
 static int send_greet(int);
 static int send_capabilities(int, char *[MAX_TOK]);
@@ -173,12 +164,14 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
     char *end_username = strstr(start_username, "@");
     if (end_username == NULL) return -1;
     *end_username = 0;
-    strncpy(session->username, start_username, MAX_USER_SIZE);
+    strncpy(session->username, start_username, MAX_USER_LEN);
 
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_LOGIN_OK, tok[0], SERVER_CAPABILITIES);
     if (send_response(session->sock, buffer) < 0) return -2;
 
+    snprintf(session->current_path, BUFFER_SIZE, "%s/%s/Maildir/new", FILE_PATH_MAILDIR, session->username); //TODO
+    puts(session->current_path);
 
     return 0;
 }
@@ -193,7 +186,7 @@ static int handle_search(const int sock, char *tok[MAX_TOK])
 
 
 static int handle_input(char *input, Session *session)
-{
+{ //TODO no action without login
     int retval = 0;
     char *tok[MAX_TOK] = { NULL };
     if (tokenize_string(tok, input) != 0) return -1;
@@ -227,6 +220,10 @@ static int handle_input(char *input, Session *session)
     {
 
     }
+    else if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
+    {
+        maildir_store(session, tok[2], tok[3], tok[4]);
+    }
     // else if (strncasecmp(command, CLIENT_AUTH_LOGIN, sizeof(CLIENT_AUTH_LOGIN) - 1;____) == 0)
     // {
     //     retval = handle_auth_login(sock, username);
@@ -259,7 +256,7 @@ static void* handle_client(void *arg)
         if (recv(session->sock, buffer, BUFFER_SIZE, 0) == -1)
         {
             perror("Couldn't read");
-            close(session->sock);
+            // close(session->sock); //TODO check
             free(session);
             break;
         }
