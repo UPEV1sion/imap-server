@@ -1,6 +1,8 @@
 #pragma once
 
 #include <netinet/in.h>
+#include <stdbool.h>
+
 #include "../helper/helper.h"
 
 //
@@ -26,9 +28,11 @@ typedef struct
 typedef struct
 {
     int sock;
+    pthread_t thread_id;
     char username[MAX_USER_LEN];
     char current_path[BUFFER_SIZE];
     time_t timestamp;
+    bool logged_in;
 } Session;
 
 void start_server(ServerConfig config);

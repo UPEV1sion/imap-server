@@ -9,7 +9,7 @@ enum
     DIR_NAME_LEN       = 3,
     NUM_FLAGS          = 4,
     MAX_FILE_NAME      = 256,
-    MAX_EMAILS_PER_DIR = 1024,
+    MAX_EMAILS_PER_DIR = 512,
 };
 
 /*--------LIST--------*/
@@ -37,33 +37,38 @@ struct Flag
 #define S_REMOVE_FLAGS "-FLAGS"
 #define S_REPLACE_FLAGS "=FLAGS"
 
-/*--------STORE:Flags--------*/
-#define S_DELETE_STR "\\Deleted"
-#define S_FLAGGED_STR "\\Flagged"
-#define S_REPLIED_STR "\\Replied"
-#define S_SEEN_STR "\\Seen"
+/*--------STORE/FETCH:Flags--------*/
+#define F_DELETE_STR "\\Deleted"
+#define F_FLAGGED_STR "\\Flagged"
+#define F_REPLIED_STR "\\Replied"
+#define F_SEEN_STR "\\Seen"
 
 enum Flags
 {
-    S_DELETE  = (1 << 0),
-    S_FLAGGED = (1 << 1),
-    S_REPLIED = (1 << 2),
-    S_SEEN    = (1 << 3),
+    F_DELETE  = (1 << 0),
+    F_FLAGGED = (1 << 1),
+    F_REPLIED = (1 << 2),
+    F_SEEN    = (1 << 3),
 };
 
 static const struct Flag STORE_FLAGS[] = {
-    [S_DELETE] = {'D', S_DELETE_STR},
-    [S_FLAGGED] = {'F', S_FLAGGED_STR},
-    [S_REPLIED] = {'R', S_REPLIED_STR},
-    [S_SEEN] = {'S', S_SEEN_STR}
+    [F_DELETE] = {'D', F_DELETE_STR},
+    [F_FLAGGED] = {'F', F_FLAGGED_STR},
+    [F_REPLIED] = {'R', F_REPLIED_STR},
+    [F_SEEN] = {'S', F_SEEN_STR}
 };
 
 typedef struct
 {
-    // char path[BUFFER_SIZE]; // TODO complete overhaul... separate ID, Flags...
-    char username[MAX_USER_LEN];
     char id[MAX_FILE_NAME];
     char dir[DIR_NAME_LEN + 1];
     time_t timestamp;
     enum Flags flags;
 } Email;
+
+typedef struct
+{
+    Email emails[MAX_EMAILS_PER_DIR];
+    uint32_t message_nums[MAX_EMAILS_PER_DIR];
+    size_t message_count;
+} EmailContext;

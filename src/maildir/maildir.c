@@ -2,7 +2,6 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <string.h>
-#include <limits.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -16,21 +15,30 @@
 // Created by escha on 30.12.2024.
 //
 
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+#define lock_mutex(retval) do{         \
+if (pthread_mutex_lock(&mutex) != 0) { \
+    perror("Couldn't lock mutex");     \
+    return (retval);                   \
+}}while(0)
+
+#define unlock_mutex(retval) do{         \
+if (pthread_mutex_unlock(&mutex) != 0) { \
+    perror("Couldn't lock mutex");     \
+    return (retval);                   \
+}}while(0)
+
 #define FORMAT_STR_MAILDIR "%s/%s/Maildir/%s/%s;%s"
 
 static void iterate_message_set(
-    const Email (*emails_ptr)[MAX_EMAILS_PER_DIR],
-    const uint32_t message_nums[MAX_EMAILS_PER_DIR],
-    const size_t message_count,
+    EmailContext *context,
     int (*function_ptr)(Email *, void *),
     void *function_param)
 {
-    Email *emails = *emails_ptr;
-
-    for (int i = 0; i < message_count; ++i)
+    for (size_t i = 0; i < context->message_count; ++i)
     {
-        const uint32_t email_index = message_nums[i] - 1;
-        Email *current_email = emails + email_index;
+        const uint32_t email_index = context->message_nums[i] - 1;
+        Email *current_email       = context->emails + email_index;
         function_ptr(current_email, function_param);
     }
 }
@@ -78,8 +86,11 @@ static void rec_traverse_maildir(const char *path)
     closedir(dir);
 }
 
-static int traverse_folder(const char *path, enum TraversalAttributes)
+static int traverse_maildir(const char *path, enum TraversalAttributes)
 {
+    lock_mutex(-1);
+    //TODO
+    unlock_mutex(-2);
 }
 
 static enum TraversalAttributes parse_attributes(const char *pattern, const char *attribute)
@@ -111,16 +122,18 @@ char* maildir_list(const char *reference, const char *pattern, const char *attri
 
     char path[BUFFER_SIZE];
     snprintf(path, BUFFER_SIZE, "%s/%s", FILE_PATH_MAILDIR, reference);
-    printf("%d\n", parse_attributes(pattern, attribute));
+    enum TraversalAttributes attr = parse_attributes(pattern, attribute);
+    // printf("%d\n", parse_attributes(pattern, attribute));
 
-    //TODO
     // rec_traverse_maildir(path);
+    if (traverse_maildir(path, attr) != 0) return NULL;
 
     return NULL;
 }
 
 int maildir_create(const char *name)
 {
+    lock_mutex(-1);
     int ret = 0;
 
     char user_root[BUFFER_SIZE], user_maildir[BUFFER_SIZE];
@@ -143,6 +156,7 @@ int maildir_create(const char *name)
     ret |= mkdir(cur_buf, 0700);
     ret |= mkdir(new_buf, 0700);
     ret |= mkdir(tmp_buf, 0700);
+    unlock_mutex(-2);
 
     return ret;
 }
@@ -162,9 +176,10 @@ static int email_comp(const void *this, const void *that)
     return 1;
 }
 
-static int retrieve_flags(Email *email)
+static int retrieve_flags(Email *email, const char *path)
 {
-    char *flag_start = strstr(email->id, ";");
+    //TODO lock
+    char *flag_start = strstr(path, ";");
     if (!flag_start) return -1;
     flag_start++;
 
@@ -187,7 +202,7 @@ static int parse_email_path(Email *email, const char *path)
     if (!dir) return -1;
     memcpy(email->dir, dir - DIR_NAME_LEN, DIR_NAME_LEN);
 
-    const char *id_start = dir + 1;
+    const char *id_start   = dir + 1;
     const char *flag_start = strchr(id_start, ';');
     if (!flag_start) return -2;
     const ptrdiff_t id_len = flag_start - id_start;
@@ -198,10 +213,11 @@ static int parse_email_path(Email *email, const char *path)
 
 static int retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
 {
-    DIR *dir;
+    DIR *dir; //TODO refactor
     if ((dir = opendir(path)) == NULL)
     {
         fprintf(stderr, "Couldn't open dir");
+        return -1;
     }
     struct dirent *user_entry;
 
@@ -224,9 +240,9 @@ static int retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
         {
             parse_email_path(current_email, full_path);
             current_email->timestamp = file_stat.st_mtim.tv_sec;
+            retrieve_flags(current_email, full_path);
             mail_count++;
         }
-        retrieve_flags(current_email);
     }
     closedir(dir);
 
@@ -242,67 +258,126 @@ static void construct_flag_str(const Email *email, char *buffer)
         {
             buffer[i] = STORE_FLAGS[flag].short_flag;
         }
+        else
+        {
+            buffer[i] = '_';
+        }
     }
 }
 
-static int construct_mail_path(Email *email, char *buffer)
+static int construct_mail_path(Email *email, char *buffer, const char *username)
 {
     char flag_buffer[NUM_FLAGS + 1] = {0};
     construct_flag_str(email, flag_buffer);
     return snprintf(buffer, BUFFER_SIZE, FORMAT_STR_MAILDIR,
-        FILE_PATH_MAILDIR,
-        email->username,
-        email->dir,
-        email->id,
-        flag_buffer);
+                    FILE_PATH_MAILDIR,
+                    username,
+                    email->dir,
+                    email->id,
+                    flag_buffer);
 }
 
-static int rename_email(Email *old_email, void *arg)
+static int transfer_email_context(EmailContext *old_context, EmailContext *new_context, const char *username)
 {
-    Email *new_email = arg;
-    char old_path[BUFFER_SIZE] = {0};
-    char new_path[BUFFER_SIZE] = {0};
-    if (construct_mail_path(old_email, old_path) < 0) return -1;
-    if (construct_mail_path(new_email, new_path) < 0) return -1;
-    rename(old_path, new_path);
+    for (size_t i = 0; i < old_context->message_count; ++i)
+    {
+        const uint32_t old_email_index = old_context->message_nums[i] - 1;
+        const uint32_t new_email_index = new_context->message_nums[i] - 1;
+
+        Email *old_email = old_context->emails + old_email_index;
+        Email *new_email = new_context->emails + new_email_index;
+
+        char old_path[BUFFER_SIZE] = {0};
+        char new_path[BUFFER_SIZE] = {0};
+        if (construct_mail_path(old_email, old_path, username) < 0) return -1;
+        if (construct_mail_path(new_email, new_path, username) < 0) return -1;
+
+        rename(old_path, new_path);
+    }
 
     return 0;
 }
 
-static size_t parse_message_set(uint32_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR], char *message_set)
+static size_t parse_message_set_normal(uint32_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR], char *message_set)
 {
-    char *save_ptr;
-    const char *tok        = strtok_r(message_set, ",", &save_ptr);
     uint32_t *message_nums = *message_nums_ptr;
-    size_t num_messages    = 0;
-    for (int i = 0; i < MAX_EMAILS_PER_DIR && tok; ++i)
+    char *save_ptr;
+    const char *tok     = strtok_r(message_set, ",", &save_ptr);
+    size_t num_messages = 0;
+    for (; num_messages < MAX_EMAILS_PER_DIR && tok; ++num_messages)
     {
-        message_nums[i] = *tok - '0';
+        message_nums[num_messages] = (uint32_t) parse_signed_number(tok, MAX_EMAILS_PER_DIR);
         tok             = strtok_r(NULL, ",", &save_ptr);
-        num_messages++;
     }
 
     return num_messages;
 }
 
+static void parse_message_set_all(uint32_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR])
+{
+    uint32_t *message_nums = *message_nums_ptr;
+    for (size_t i = 0; i < MAX_EMAILS_PER_DIR; ++i)
+    {
+        message_nums[i] = i + 1;
+    }
+}
+
+static size_t parse_message_set_slice(uint32_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR], const char *message_set)
+{
+    uint32_t *message_nums = *message_nums_ptr;
+    char *slice = strchr(message_set, ':');
+    if (!slice)
+    {
+        fprintf(stderr, "Invalid slice!");
+        return 0;
+    }
+    *slice              = 0;
+    const char *start_num_str = message_set;
+    const char *stop_num_str  = slice + 1;
+    const size_t start_num = (size_t) parse_signed_number(start_num_str, MAX_EMAILS_PER_DIR);
+    const size_t stop_num = (size_t) parse_signed_number(stop_num_str, MAX_EMAILS_PER_DIR);
+    size_t message_count = 0;
+    for (; message_count <= stop_num - start_num; ++message_count)
+    {
+        message_nums[message_count] = message_count + start_num;
+    }
+
+    return message_count;
+}
+
+static size_t parse_message_set(uint32_t (*message_nums)[MAX_EMAILS_PER_DIR], char *message_set, const int mail_count)
+{
+    if (*message_set == '*')
+    {
+        parse_message_set_all(message_nums);
+        return mail_count;
+    }
+    if (strchr(message_set, ':'))
+    {
+        return parse_message_set_slice(message_nums, message_set);
+    }
+
+    return parse_message_set_normal(message_nums, message_set);
+}
+
 static int add_bit_flags(Email *email, void *arg)
 {
-    const enum Flags flags = *(enum Flags*) arg;
+    const enum Flags flags = *(enum Flags *) arg;
     email->flags |= flags;
     return 0;
 }
 
 static int remove_bit_flags(Email *email, void *arg)
 {
-    const enum Flags flags = *(enum Flags*) arg;
+    const enum Flags flags = *(enum Flags *) arg;
     email->flags &= ~flags;
     return 0;
 }
 
 static int replace_bit_flags(Email *email, void *arg)
 {
-    const enum Flags flags = *(enum Flags*) arg;
-    email->flags = flags;
+    const enum Flags flags = *(enum Flags *) arg;
+    email->flags           = flags;
     return 0;
 }
 
@@ -311,7 +386,7 @@ static void parse_user_flags(enum Flags *flag_buffer, const char *flag_string)
     for (int i = 0; i < NUM_FLAGS; ++i)
     {
         const enum Flags flag = (1 << i);
-        const char *flag_ptr = strstr(flag_string, STORE_FLAGS[flag].long_flag);
+        const char *flag_ptr  = strstr(flag_string, STORE_FLAGS[flag].long_flag);
         if (flag_ptr)
         {
             *flag_buffer |= flag;
@@ -323,11 +398,11 @@ static int set_mail_directory(Email *email, const void *arg)
 {
     (void) arg;
 
-    if (email->flags & (S_SEEN | S_REPLIED)) //Seen/replied messages reside in cur
+    if (email->flags & (F_SEEN | F_REPLIED)) //Seen/replied messages reside in cur
     {
         memcpy(email->dir, "cur", 3);
     }
-    else if (!(email->flags & S_SEEN)) //If the message is not seen  //TODO PAUL: REPLIED without seen?
+    else if (!(email->flags & F_SEEN)) //If the message is not seen  //TODO PAUL: REPLIED without seen?
     {
         memcpy(email->dir, "new", 3);
     }
@@ -337,51 +412,52 @@ static int set_mail_directory(Email *email, const void *arg)
 
 static void handle_flag_input(
     const char *flag_action,
-    const Email (*emails)[MAX_EMAILS_PER_DIR],
-    uint32_t message_nums[MAX_EMAILS_PER_DIR],
-    const size_t message_count,
+    EmailContext *email_context,
     const char *flag_string)
 {
-
     enum Flags user_flags = 0;
     parse_user_flags(&user_flags, flag_string);
 
     if (strncmp(flag_action, S_ADD_FLAGS, sizeof(S_ADD_FLAGS) - 1) == 0)
     {
-        iterate_message_set(emails, message_nums, message_count, add_bit_flags, &user_flags);
+        iterate_message_set(email_context, add_bit_flags, &user_flags);
     }
     else if (strncmp(flag_action, S_REMOVE_FLAGS, sizeof(S_REMOVE_FLAGS) - 1) == 0)
     {
-        iterate_message_set(emails, message_nums, message_count, remove_bit_flags, &user_flags);
+        iterate_message_set(email_context, remove_bit_flags, &user_flags);
     }
     else if (strncmp(flag_action, S_REPLACE_FLAGS, sizeof(S_REPLACE_FLAGS) - 1) == 0)
     {
-        iterate_message_set(emails, message_nums, message_count, replace_bit_flags, &user_flags);
+        iterate_message_set(email_context, replace_bit_flags, &user_flags);
     }
 
-    iterate_message_set(emails, message_nums, message_count, set_mail_directory, NULL);
-
+    iterate_message_set(email_context, set_mail_directory, NULL);
 }
 
 int maildir_store(const Session *session, char *message_set, const char *flag_action, const char *flags)
 {
-    uint32_t message_nums[MAX_EMAILS_PER_DIR] = {0};
-    const size_t message_count                = parse_message_set(&message_nums, message_set);
+    lock_mutex(-1);
 
-    Email old_emails[MAX_EMAILS_PER_DIR] = {0};
-    Email new_emails[MAX_EMAILS_PER_DIR] = {0};
+    EmailContext old_context = {0};
+    EmailContext new_context = {0};
+
     int mail_count;
-    if ((mail_count = retrieve_mails(session->current_path, old_emails)) < 0) return mail_count;
-    if (mail_count < message_count)
+    if ((mail_count = retrieve_mails(session->current_path, old_context.emails)) < 0) return mail_count;
+    old_context.message_count = parse_message_set(&old_context.message_nums, message_set, mail_count);
+
+    if (mail_count < old_context.message_count)
     {
         fprintf(stderr, "Message quantity too large!");
         return -1;
     }
-    qsort(old_emails, mail_count, sizeof(Email), email_comp); // sort by timestamp (last edited)
-    memcpy(new_emails, old_emails, sizeof new_emails);
 
-    handle_flag_input(flag_action, &new_emails, message_nums, message_count, flags); //TODO proper locking...
-    iterate_message_set(&old_emails, message_nums, message_count, rename_email, ) //TODO
+    qsort(old_context.emails, mail_count, sizeof(Email), email_comp); // sort by timestamp (last edited)
+    memcpy(&new_context, &old_context, sizeof(EmailContext));
 
-    return 0;
+    handle_flag_input(flag_action, &new_context, flags);
+    const int retval = transfer_email_context(&old_context, &new_context, session->username);
+
+    unlock_mutex(-2);
+
+    return retval;
 }

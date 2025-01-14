@@ -57,10 +57,7 @@ static int send_capabilities(const int sock, char *tok[MAX_TOK])
 {
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, "%s %s * %s", tok[0], tok[1], SERVER_CAPABILITIES);
-    if (send_response(sock, buffer) < 0)
-    {
-        return -1;
-    }
+    if (send_response(sock, buffer) < 0) return -1;
 
     return 0;
 }
@@ -171,7 +168,8 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
     if (send_response(session->sock, buffer) < 0) return -2;
 
     snprintf(session->current_path, BUFFER_SIZE, "%s/%s/Maildir/new", FILE_PATH_MAILDIR, session->username); //TODO
-    puts(session->current_path);
+    session->logged_in = true;
+
 
     return 0;
 }
@@ -194,8 +192,6 @@ static int handle_input(char *input, Session *session)
     const char *username = tok[0];
     const char *command = tok[1];
 
-    puts(command);
-    fflush(stdout);
     if (strncasecmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
     {
         retval = send_capabilities(session->sock, tok);
@@ -204,7 +200,13 @@ static int handle_input(char *input, Session *session)
     {
         retval = handle_login(session, tok);
     }
-    else if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
+
+    if (!session->logged_in)
+    {
+        retval = 1;
+        goto END;
+    }
+    if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
     {
         retval = send_logout(session->sock, username);
     }
@@ -224,14 +226,12 @@ static int handle_input(char *input, Session *session)
     {
         maildir_store(session, tok[2], tok[3], tok[4]);
     }
-    // else if (strncasecmp(command, CLIENT_AUTH_LOGIN, sizeof(CLIENT_AUTH_LOGIN) - 1;____) == 0)
-    // {
-    //     retval = handle_auth_login(sock, username);
-    // }
     else if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
     {
     }
 
+
+    END:
     free_toks(tok);
 
     return retval;
@@ -253,7 +253,7 @@ static void* handle_client(void *arg)
     for (;;)
     {
         char buffer[BUFFER_SIZE] = {0};
-        if (recv(session->sock, buffer, BUFFER_SIZE, 0) == -1)
+        if (recv(session->sock, buffer, BUFFER_SIZE, 0) < 0)
         {
             perror("Couldn't read");
             // close(session->sock); //TODO check
@@ -267,6 +267,12 @@ static void* handle_client(void *arg)
     return NULL;
 }
 
+static void init_session(Session *session)
+{
+    session->timestamp = time(NULL);
+    session->logged_in = false;
+}
+
 static void accept_incoming(const int sock)
 {
     for (;;)
@@ -277,21 +283,21 @@ static void accept_incoming(const int sock)
             perror("Couldn't allocate sock");
             continue;
         }
+        init_session(session);
         if ((session->sock = accept(sock, NULL, NULL)) == -1)
         {
             perror("Couldn't accept connection");
             free(session);
             continue;
         }
-        session->timestamp = time(NULL);
-        pthread_t thread_id;
-        if (pthread_create(&thread_id, NULL, handle_client, session) != 0)
+        if (pthread_create(&session->thread_id, NULL, handle_client, session) != 0)
         {
             perror("Error creating thread");
             close(session->sock);
             free(session);
+            continue;
         }
-        pthread_detach(thread_id);
+        pthread_detach(session->thread_id);
     }
 }
 

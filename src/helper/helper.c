@@ -12,12 +12,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-int parse_signed_number(const char *str, const ssize_t upper_bound)
+long long parse_signed_number(const char *str, const ssize_t upper_bound)
 {
 
     char *end_ptr;
 
-    const long temp = strtol(str, &end_ptr, 10);
+    const long long temp = strtoll(str, &end_ptr, 10);
 
     if (str == end_ptr)
     {
@@ -34,11 +34,11 @@ int parse_signed_number(const char *str, const ssize_t upper_bound)
 
     if (*end_ptr != 0)
     {
-        fprintf(stderr, "Invalid IP Block (Partial convertion): %s", str);
+        fprintf(stderr, "Invalid String (Partial convertion): %s", str);
         return ERR_PARTIAL_CONV;
     }
 
-    return (int) temp;
+    return temp;
 }
 
 char* parse_email_id(char *email)
@@ -89,7 +89,7 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     if (regcomp(&regex, "\\(.*?\\)|\\S+", REG_EXTENDED))
     {
         fprintf(stderr, "Regex compilation failed!");
-        return -1;
+        return -2;
     }
     char *cursor = input;
     uint32_t i = 0;
@@ -107,8 +107,8 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
 
 void free_toks(char *tok[MAX_TOK])
 {
-    while (*tok)
+    for (size_t i = 0; i < MAX_TOK && tok[i]; ++i)
     {
-        free(*tok++);
+        free(tok[i]);
     }
 }
