@@ -33,10 +33,15 @@
 #define CLIENT_FIND "FIND"
 #define CLIENT_SEARCH "SEARCH"
 #define CLIENT_FETCH "FETCH"
+#define CLIENT_SELECT "SELECT"
+
+/*---------Mailboxes---------*/
+#define M_INBOX "INBOX"
+
 
 enum
 {
-    QUEUE_SIZE  = 5,
+    QUEUE_SIZE = 5,
 };
 
 static int send_greet(int);
@@ -85,12 +90,13 @@ static int send_logout(const int sock, const char *username)
 
     return 0;
 }
+
 //
 // static int handle_auth_login(const int sock, const char *username)
 // {
 //     if (send_response(sock, SERVER_USERNAME) < 0)
 //     {
-//         return -1;____;
+//         return -1;___S;
 //     }
 //     char buffer[BUFFER_SIZE];
 //     if (recv(sock, buffer, sizeof(buffer), 0) < 0)
@@ -158,7 +164,7 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
     //TODO validate credentials
 
     const char *start_username = tok[2];
-    char *end_username = strstr(start_username, "@");
+    char *end_username         = strstr(start_username, "@");
     if (end_username == NULL) return -1;
     *end_username = 0;
     strncpy(session->username, start_username, MAX_USER_LEN);
@@ -177,64 +183,68 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
 
 static int handle_search(const int sock, char *tok[MAX_TOK])
 {
+    return 0;
+}
 
+static int handle_select(Session *session, const char *dir)
+{
+    if (!dir) return -1;
+    if (strncmp(dir, M_INBOX, sizeof(M_INBOX) - 1) == 0)
+    {
+
+    }
 
     return 0;
 }
 
 
 static int handle_input(char *input, Session *session)
-{ //TODO no action without login
-    int retval = 0;
-    char *tok[MAX_TOK] = { NULL };
+{
+    char *tok[MAX_TOK] = {NULL};
     if (tokenize_string(tok, input) != 0) return -1;
 
     const char *username = tok[0];
-    const char *command = tok[1];
+    const char *command  = tok[1];
 
     if (strncasecmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
     {
-        retval = send_capabilities(session->sock, tok);
+        return send_capabilities(session->sock, tok);
     }
-    else if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0)
+    if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0)
     {
-        retval = handle_login(session, tok);
+        return handle_login(session, tok);
     }
 
     if (!session->logged_in)
     {
-        retval = 1;
-        goto END;
+        return 1;
+        // retval = 1; //TODO respose
     }
     if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
     {
-        retval = send_logout(session->sock, username);
+        return send_logout(session->sock, username);
     }
-    else if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
+    if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
     {
-        retval = handle_search(session->sock, tok);
+        return handle_search(session->sock, tok);
     }
-    else if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
+    if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
+    {
+    }
+    if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
+    {
+    }
+    if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
+    {
+        return maildir_store(session, tok[2], tok[3], tok[4]);
+    }
+    if (strncasecmp(command, CLIENT_SELECT, sizeof(CLIENT_SELECT) - 1) == 0)
     {
 
     }
-    else if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
-    {
-
-    }
-    else if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
-    {
-        maildir_store(session, tok[2], tok[3], tok[4]);
-    }
-    else if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
-    {
-    }
 
 
-    END:
-    free_toks(tok);
-
-    return retval;
+    return -3;
 }
 
 static void* handle_client(void *arg)
@@ -248,12 +258,12 @@ static void* handle_client(void *arg)
         free(session);
         return NULL;
         //TODO
-    }
+    } //TODO handle unauthorized/authorized separately
 
     for (;;)
     {
         char buffer[BUFFER_SIZE] = {0};
-        if (recv(session->sock, buffer, BUFFER_SIZE, 0) < 0)
+        if (recv(session->sock, buffer, BUFFER_SIZE, 0) < 0) //TODO timeout?
         {
             perror("Couldn't read");
             // close(session->sock); //TODO check
@@ -275,6 +285,8 @@ static void init_session(Session *session)
 
 static void accept_incoming(const int sock)
 {
+    //TODO thread pool (no prio)
+
     for (;;)
     {
         Session *session = malloc(sizeof(Session));
@@ -306,7 +318,7 @@ void start_server(const ServerConfig config)
     int sock;
     assertmsg((sock = socket(AF_INET, SOCK_STREAM, 0)) != -1, "Couldn't create socket");
     int optval = 1;
-    assertmsg(setsockopt(sock,SOL_SOCKET,SO_REUSEADDR, &optval, sizeof (int)) != -1, "Couldn't set options");
+    assertmsg(setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof (int)) != -1, "Couldn't set options");
     struct sockaddr_in server_addr =
     {
         .sin_family = AF_INET,

@@ -16,13 +16,14 @@ enum
 
 enum
 {
-    MAX_TOK = 100,
+    MAX_TOK     = 100,
     BUFFER_SIZE = 512
 };
 
 #define assertmsg(cond, msg) do{ \
     if(!(cond)) {                \
-        fprintf(stderr, msg);    \
+        fprintf(stderr, "%s at function %s, file %s, line %d.\n", \
+        msg, __func__, __FILE__, __LINE__); \
         exit(1);                 \
     }                            \
 } while(0)
@@ -30,4 +31,4 @@ enum
 long long parse_signed_number(const char *str, ssize_t upper_bound);
 char* parse_email_id(char *email);
 int tokenize_string(char *tok[MAX_TOK], char *input);
-void free_toks(char *tok[MAX_TOK]);
+void cleanup_server(); //TODO maybe reposition...

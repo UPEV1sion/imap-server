@@ -14,7 +14,6 @@
 
 long long parse_signed_number(const char *str, const ssize_t upper_bound)
 {
-
     char *end_ptr;
 
     const long long temp = strtoll(str, &end_ptr, 10);
@@ -48,12 +47,12 @@ char* parse_email_id(char *email)
     const char *tok = strtok_r(email, "\r\n", &save_ptr);
     while (tok)
     {
-        if (strncmp(tok , "Message-ID", 10) == 0)
+        if (strncmp(tok, "Message-ID", 10) == 0)
         {
-            const char *start_id = strstr(tok, "<") + 1;
-            const char *end_id = strstr(tok, "@");
+            const char *start_id   = strstr(tok, "<") + 1;
+            const char *end_id     = strstr(tok, "@");
             const ptrdiff_t id_len = end_id - start_id;
-            char *ret = strndup(start_id, id_len);
+            char *ret              = strndup(start_id, id_len);
             if (!ret) return NULL;
 
             return ret;
@@ -74,8 +73,7 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     }
     *endline = 0;
 
-    char *save_ptr;
-
+    // char *save_ptr;
     // char *input_tok = strtok_r(input, " ", &save_ptr);
     // for (int i = 0; i < MAX_TOK && input_tok; ++i)
     // {
@@ -92,23 +90,20 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
         return -2;
     }
     char *cursor = input;
-    uint32_t i = 0;
-    while (regexec(&regex, cursor, 1, matches, 0) == 0) {
-        const regoff_t size = matches[0].rm_eo - matches[0].rm_so;
-        printf("Token: %.*s\n", size, cursor + matches[0].rm_so);
-        tok[i++] = strndup(cursor + matches[0].rm_so, size);
+    uint32_t i   = 0;
+    while (regexec(&regex, cursor, 1, matches, 0) == 0)
+    {
+        cursor[matches[0].rm_eo] = 0;
+        tok[i++] = cursor + matches[0].rm_so;
         if (i >= MAX_TOK) break;
-        cursor += matches[0].rm_eo;
+        cursor += matches[0].rm_eo + 1;
     }
     regfree(&regex);
 
     return 0;
 }
 
-void free_toks(char *tok[MAX_TOK])
+void cleanup_server()
 {
-    for (size_t i = 0; i < MAX_TOK && tok[i]; ++i)
-    {
-        free(tok[i]);
-    }
+
 }

@@ -13,7 +13,7 @@ enum
 };
 
 /*--------LIST--------*/
-enum TraversalAttributes
+enum TraversalAttributes //TODO rewrite as STORE remove T_REC and T_SAME_LEVEL
 {
     T_REC             = (1 << 0),
     T_HAS_NO_CHILDREN = (1 << 1),
@@ -33,35 +33,35 @@ struct Flag
     char *long_flag;
 };
 
-#define S_ADD_FLAGS "+FLAGS"
-#define S_REMOVE_FLAGS "-FLAGS"
-#define S_REPLACE_FLAGS "=FLAGS"
+#define STORE_ADD_FLAGS "+FLAGS"
+#define STORE_REMOVE_FLAGS "-FLAGS"
+#define STORE_REPLACE_FLAGS "=FLAGS"
 
 /*--------STORE/FETCH:Flags--------*/
+#define F_ANSWERED_STR "\\Answered"
 #define F_DELETE_STR "\\Deleted"
 #define F_FLAGGED_STR "\\Flagged"
-#define F_REPLIED_STR "\\Replied"
 #define F_SEEN_STR "\\Seen"
 
 enum Flags
 {
-    F_DELETE  = (1 << 0),
+    F_ANSWERED = (1 << 0),
     F_FLAGGED = (1 << 1),
-    F_REPLIED = (1 << 2),
-    F_SEEN    = (1 << 3),
+    F_SEEN    = (1 << 2),
+    F_DELETE  = (1 << 3),
 };
 
 static const struct Flag STORE_FLAGS[] = {
-    [F_DELETE] = {'D', F_DELETE_STR},
+    //TODO this should be T
+    [F_ANSWERED] = {'A', F_ANSWERED_STR},
     [F_FLAGGED] = {'F', F_FLAGGED_STR},
-    [F_REPLIED] = {'R', F_REPLIED_STR},
-    [F_SEEN] = {'S', F_SEEN_STR}
+    [F_SEEN]    = {'S', F_SEEN_STR},
+    [F_DELETE]  = {'T', F_DELETE_STR}
 };
 
 typedef struct
 {
     char id[MAX_FILE_NAME];
-    char dir[DIR_NAME_LEN + 1];
     time_t timestamp;
     enum Flags flags;
 } Email;
@@ -71,4 +71,11 @@ typedef struct
     Email emails[MAX_EMAILS_PER_DIR];
     uint32_t message_nums[MAX_EMAILS_PER_DIR];
     size_t message_count;
+    char dir[DIR_NAME_LEN + 1];
 } EmailContext;
+
+/*--------SEARCH:Criteria--------*/
+//TODO Paul: ALL, ANSWERED, DELETED, FLAGGED, SEEN
+
+
+// TODO: LIST lists all folders: Flags \Unseen (Box has unseen messages), \NoInferiors (no children), \HasChildren

@@ -14,7 +14,8 @@ enum
     MAX_USER_LEN = 256,
 };
 
-union IPv4Address {
+union IPv4Address
+{
     uint32_t ip_address;
     uint8_t blocks[4];
 };
@@ -23,7 +24,7 @@ typedef struct
 {
     union IPv4Address address;
     in_port_t port;
-}ServerConfig;
+} ServerConfig;
 
 typedef struct
 {

@@ -7,6 +7,8 @@
 //
 
 int maildir_create(const char *name);
-char* maildir_list(const char *reference, const char *pattern, const char *attribute);
+int maildir_list(const Session *session, const char *reference, const char *pattern, const char *attribute);
 char* maildir_search(const char *name);
 int maildir_store(const Session *session, char *message_set, const char *flag_action, const char *flags);
+int maildir_expunge(const Session *session);
+int maildir_select(Session *session, const char *dir);

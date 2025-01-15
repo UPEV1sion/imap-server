@@ -16,8 +16,8 @@
 
 enum
 {
-    ERR_INVALID_ARG  = -1,
-    ERR_INVALID_OPT  = -2,
+    ERR_INVALID_ARG = -1,
+    ERR_INVALID_OPT = -2,
 };
 
 static int parse_ip_address(union IPv4Address *address)
@@ -54,10 +54,11 @@ ServerConfig parse_arguments(const int argc, char *argv[])
     {
         {"port", required_argument, NULL, 'p'},
         {"ip-address", required_argument, NULL, 'i'},
+        {"help", required_argument, NULL, 'h'},
         {NULL, 0, NULL, 0}
     };
 
-    while ((c = getopt_long(argc, argv, ":p:i:", (const struct option *) &long_options, NULL)) != -1)
+    while ((c = getopt_long(argc, argv, ":p:i:h", (const struct option *) &long_options, NULL)) != -1)
     {
         switch (c)
         {
@@ -74,6 +75,12 @@ ServerConfig parse_arguments(const int argc, char *argv[])
                 if (ret < 0) exit(2);
                 break;
             }
+            case 'h':
+                printf("%-10s | %-15s : %-s\n", "short flag", "long flag", "description");
+                for (int i = 0; i < 70; ++i) printf("-");
+                printf("\n%-10c | %-15s : %-s\n", 'p', "port", "specify the port of the imap-server");
+                printf("%-10c | %-15s : %-s\n", 'i', "ip-address", "specify the ip of the imap-server");
+                break;
             case ':':
                 fprintf(stderr, "Invalid argument: %c\n", optopt);
                 exit(ERR_INVALID_ARG);
