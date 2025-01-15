@@ -15,7 +15,7 @@
 // Created by escha on 30.12.2024.
 //
 
-static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER; //TODO cleanup
 
 #define lock_mutex(retval) do{         \
 if (pthread_mutex_lock(&mutex) != 0) { \
@@ -25,8 +25,8 @@ if (pthread_mutex_lock(&mutex) != 0) { \
 
 #define unlock_mutex(retval) do{         \
 if (pthread_mutex_unlock(&mutex) != 0) { \
-    perror("Couldn't lock mutex");     \
-    return (retval);                   \
+    perror("Couldn't lock mutex");       \
+    return (retval);                     \
 }}while(0)
 
 #define FORMAT_STR_MAILDIR "%s/%s/Maildir/%s/%s;%s"
@@ -225,16 +225,16 @@ static int retrieve_flags(enum Flags *flags, const char *file_name)
 static int retrieve_email_id(char *id, const char *file_name)
 {
     id[MAX_FILE_NAME - 1] = 0;
-    char *after_id               = memccpy(id, file_name, ';', MAX_FILE_NAME - 2);
+    char *after_id        = memccpy(id, file_name, ';', MAX_FILE_NAME - 2);
     if (after_id == NULL) return -1;
     after_id[-1] = 0;
 
     return 0;
 }
 
-static int retrieve_selected_dir(char *dir_buffer, const char *path)
+static int retrieve_dir(char *dir_buffer, const char *path)
 {
-    const char *dir = strrchr(path, '/'); // The / before the dir name...
+    const char *dir = strrchr(path, '/'); // The / after the dir name...
     if (!dir) return -1;
     strncpy(dir_buffer, dir + 1, DIR_NAME_LEN);
 
@@ -243,44 +243,52 @@ static int retrieve_selected_dir(char *dir_buffer, const char *path)
 
 static int retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
 {
-    DIR *dir; //TODO refactor
-    if ((dir = opendir(path)) == NULL)
+    static char *dirs[2] = {"cur", "new"};
+    int mail_count       = 0;
+
+    for (int i = 0; i < 2; ++i)
     {
-        fprintf(stderr, "Couldn't open dir");
-        return -1;
-    }
-    struct dirent *user_entry;
-
-    int mail_count = 0;
-    for (int i = 0; i < MAX_EMAILS_PER_DIR && (user_entry = readdir(dir)) != NULL; ++i)
-    {
-        Email *current_email = emails + mail_count;
-        if (strncmp(user_entry->d_name, ".", 1) == 0 || strncmp(user_entry->d_name, "..", 2) == 0)
-            continue;
-
-        char full_path[BUFFER_SIZE];
-        snprintf(full_path, BUFFER_SIZE, "%s/%s", path, user_entry->d_name);
-
-        struct stat file_stat;
-        if (stat(full_path, &file_stat) == -1)
+        char current_mailbox[BUFFER_SIZE];
+        snprintf(current_mailbox, BUFFER_SIZE, "%s/%s", path, dirs[i]);
+        DIR *dir; //TODO refactor
+        if ((dir = opendir(current_mailbox)) == NULL)
         {
-            perror("stat");
-            continue;
+            fprintf(stderr, "Couldn't open dir");
+            return -1;
         }
-
-        if (S_ISREG(file_stat.st_mode))
+        struct dirent *user_entry;
+        for (int j = 0; j < MAX_EMAILS_PER_DIR && (user_entry = readdir(dir)) != NULL; ++j)
         {
-            current_email->timestamp = file_stat.st_mtim.tv_sec;
-            if (retrieve_email_id(current_email->id, user_entry->d_name) != 0) return -2;
-            if (retrieve_flags(&current_email->flags, user_entry->d_name) != 0) return -3;
-            mail_count++;
+            Email *current_email = emails + mail_count;
+            if (strncmp(user_entry->d_name, ".", 1) == 0 || strncmp(user_entry->d_name, "..", 2) == 0)
+                continue;
+
+            char full_path[BUFFER_SIZE];
+            snprintf(full_path, BUFFER_SIZE, "%s/%s", current_mailbox, user_entry->d_name);
+
+            struct stat file_stat;
+            if (stat(full_path, &file_stat) == -1)
+            {
+                perror("stat");
+                continue;
+            }
+
+            if (S_ISREG(file_stat.st_mode))
+            {
+                current_email->timestamp = file_stat.st_mtim.tv_sec;
+                if (retrieve_email_id(current_email->id, user_entry->d_name) != 0) return -2;
+                if (retrieve_flags(&current_email->flags, user_entry->d_name) != 0) return -3;
+                if (retrieve_dir(current_email->dir, current_mailbox) != 0) return -4;
+                mail_count++;
+            }
         }
+        closedir(dir);
     }
 
-    closedir(dir);
 
     return mail_count;
 }
+
 
 static void construct_flag_str(const Email *email, char *buffer)
 {
@@ -298,14 +306,14 @@ static void construct_flag_str(const Email *email, char *buffer)
     }
 }
 
-static int construct_mail_path(char *buffer, Email *email, const char *username, const char *dir)
+static int construct_mail_path(char *buffer, Email *email, const char *username)
 {
     char flag_buffer[NUM_FLAGS + 1] = {0};
     construct_flag_str(email, flag_buffer);
     return snprintf(buffer, BUFFER_SIZE, FORMAT_STR_MAILDIR,
                     FILE_PATH_MAILDIR,
                     username,
-                    dir,
+                    email->dir,
                     email->id,
                     flag_buffer);
 }
@@ -322,8 +330,8 @@ static int transfer_email_context(EmailContext *old_context, EmailContext *new_c
 
         char old_path[BUFFER_SIZE] = {0};
         char new_path[BUFFER_SIZE] = {0};
-        if (construct_mail_path(old_path, old_email, username, old_context->dir) < 0) return -1;
-        if (construct_mail_path(new_path, new_email, username, new_context->dir) < 0) return -1;
+        if (construct_mail_path(old_path, old_email, username) < 0) return -1;
+        if (construct_mail_path(new_path, new_email, username) < 0) return -1;
 
         rename(old_path, new_path);
     }
@@ -427,15 +435,16 @@ static void parse_user_flags(enum Flags *flag_buffer, const char *flag_string)
     }
 }
 
-static int set_mail_directory(EmailContext *context, const enum Flags user_flags)
+static int set_mail_directory(Email *email, void *arg)
 {
-    if (user_flags & F_SEEN) // Seen/replied messages reside in cur  // TODO: Replied without seen error checking
+    (void) arg;
+    if (email->flags & F_SEEN) // Seen/replied messages reside in cur  // TODO: Replied without seen error checking
     {
-        memcpy(context->dir, "cur", 3);
+        memcpy(email->dir, "cur", 3);
     }
     else //If the message is not seen  //TODO PAUL: REPLIED without seen?
     {
-        memcpy(context->dir, "new", 3);
+        memcpy(email->dir, "new", 3);
     }
 
     return 0;
@@ -449,19 +458,20 @@ static void handle_flag_input(const char *flag_action, EmailContext *email_conte
     if (strncmp(flag_action, STORE_ADD_FLAGS, sizeof(STORE_ADD_FLAGS) - 1) == 0)
     {
         iterate_message_set(email_context, add_bit_flags, &user_flags);
-        if (user_flags & F_SEEN) memcpy(email_context->dir, "cur", 3); // Message is seen or replied to
+        // if (user_flags & F_SEEN) memcpy(email_context->dir, "cur", 3); // Message is seen or replied to
     }
     else if (strncmp(flag_action, STORE_REMOVE_FLAGS, sizeof(STORE_REMOVE_FLAGS) - 1) == 0)
     {
         iterate_message_set(email_context, remove_bit_flags, &user_flags);
-        if (user_flags & F_SEEN) memcpy(email_context->dir, "new", 3); // Message seen flag removed
+        // if (user_flags & F_SEEN) memcpy(email_context->dir, "new", 3); // Message seen flag removed
     }
     else if (strncmp(flag_action, STORE_REPLACE_FLAGS, sizeof(STORE_REPLACE_FLAGS) - 1) == 0)
     {
         iterate_message_set(email_context, replace_bit_flags, &user_flags);
-        if (user_flags & F_SEEN) memcpy(email_context->dir, "cur", 3); // Message is seen or replied to
-        else memcpy(email_context->dir, "new", 3);
+        // if (user_flags & F_SEEN) memcpy(email_context->dir, "cur", 3); // Message is seen or replied to
+        // else memcpy(email_context->dir, "new", 3);
     }
+    iterate_message_set(email_context, set_mail_directory, NULL);
 }
 
 int maildir_store(const Session *session, char *message_set, const char *flag_action, const char *flags)
@@ -473,7 +483,6 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
 
     int mail_count;
     if ((mail_count = retrieve_mails(session->current_path, old_context.emails)) < 0) return mail_count;
-    retrieve_selected_dir(old_context.dir, session->current_path);
     old_context.message_count = parse_message_set(&old_context.message_nums, message_set, mail_count);
 
     if (mail_count < old_context.message_count)
@@ -526,5 +535,15 @@ int maildir_expunge(const Session *session)
 
     closedir(dir);
 
+    return 0;
+}
+
+//
+// static char* translate_dir(const char *dir)
+// {
+// }
+
+int maildir_select(Session *session, const char *dir)
+{
     return 0;
 }

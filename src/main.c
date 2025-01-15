@@ -21,10 +21,10 @@ int main(const int argc, char *argv[])
     // maildir_list("Emanuel", "*", NULL);
 
     char buffer[1024] = {0};
-    snprintf(buffer, 1024, "%s/Emanuel/Maildir/new", FILE_PATH_MAILDIR);
+    snprintf(buffer, 1024, "%s/Emanuel/Maildir", FILE_PATH_MAILDIR);
     char msg_set[] = "1:3";
     char flag[] = "+FLAGS";
-    char flags[] = "\\Deleted";
+    char flags[] = "\\Seen";
     Session session;
     memccpy(session.current_path, buffer, 0, 1024);
     memccpy(session.username, "Emanuel", 0, 256);

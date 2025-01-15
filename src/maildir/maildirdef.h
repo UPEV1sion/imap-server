@@ -12,6 +12,11 @@ enum
     MAX_EMAILS_PER_DIR = 512,
 };
 
+/*--------SELECT--------*/
+#define S_INBOX "INBOX"
+
+
+
 /*--------LIST--------*/
 enum TraversalAttributes //TODO rewrite as STORE remove T_REC and T_SAME_LEVEL
 {
@@ -26,7 +31,6 @@ enum TraversalAttributes //TODO rewrite as STORE remove T_REC and T_SAME_LEVEL
 
 
 /*--------STORE--------*/
-
 struct Flag
 {
     char short_flag;
@@ -52,7 +56,6 @@ enum Flags
 };
 
 static const struct Flag STORE_FLAGS[] = {
-    //TODO this should be T
     [F_ANSWERED] = {'A', F_ANSWERED_STR},
     [F_FLAGGED] = {'F', F_FLAGGED_STR},
     [F_SEEN]    = {'S', F_SEEN_STR},
@@ -61,6 +64,7 @@ static const struct Flag STORE_FLAGS[] = {
 
 typedef struct
 {
+    char dir[DIR_NAME_LEN + 1];
     char id[MAX_FILE_NAME];
     time_t timestamp;
     enum Flags flags;
@@ -71,7 +75,6 @@ typedef struct
     Email emails[MAX_EMAILS_PER_DIR];
     uint32_t message_nums[MAX_EMAILS_PER_DIR];
     size_t message_count;
-    char dir[DIR_NAME_LEN + 1];
 } EmailContext;
 
 /*--------SEARCH:Criteria--------*/

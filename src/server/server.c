@@ -35,9 +35,6 @@
 #define CLIENT_FETCH "FETCH"
 #define CLIENT_SELECT "SELECT"
 
-/*---------Mailboxes---------*/
-#define M_INBOX "INBOX"
-
 
 enum
 {
@@ -189,10 +186,10 @@ static int handle_search(const int sock, char *tok[MAX_TOK])
 static int handle_select(Session *session, const char *dir)
 {
     if (!dir) return -1;
-    if (strncmp(dir, M_INBOX, sizeof(M_INBOX) - 1) == 0)
-    {
-
-    }
+    // if (strncmp(dir, M_INBOX, sizeof(M_INBOX) - 1) == 0)
+    // {
+    //
+    // }
 
     return 0;
 }
