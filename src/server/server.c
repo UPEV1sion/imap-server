@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <string.h>
+#include <mqueue.h>
 
 #include "../maildir/maildir.h"
 
@@ -21,7 +22,12 @@
 #define SERVER_USERNAME "+ VXNlcm5hbWU6"
 #define SERVER_PASSWORD "+ UGFzc3dvcmQ6"
 #define SERVER_LOGIN_OK "%s OK [%s] logged in"
+#define SERVER_COMMAND_COMPLETED "%s OK %s%s completed"
 #define SERVER_LOGOUT "* BYE IMAP4rev1 server terminating connection\r\n%s OK LOGOUT completed"
+
+
+/*---------Server:Internal---------*/
+static pthread_t server_thread_id;
 
 /*---------Client---------*/
 #define CLIENT_LOGIN "LOGIN"
@@ -35,43 +41,37 @@
 #define CLIENT_FETCH "FETCH"
 #define CLIENT_SELECT "SELECT"
 
-
 enum
 {
     QUEUE_SIZE = 5,
 };
 
-static int send_greet(int);
-static int send_capabilities(int, char *[MAX_TOK]);
-static int send_response(int, const char *);
-static int send_logout(int, const char *);
-
-static int send_greet(const int sock)
+static int send_greet(const Session *session)
 {
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, SERVER_GREET_MESSAGE, SERVER_CAPABILITIES);
-    if (send_response(sock, buffer) < 0) return -1;
+    if (send_response(session, buffer) < 0) return -1;
 
     return 0;
 }
 
-static int send_capabilities(const int sock, char *tok[MAX_TOK])
+static int send_capabilities(const Session *session, char *tok[MAX_TOK])
 {
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, "%s %s * %s", tok[0], tok[1], SERVER_CAPABILITIES);
-    if (send_response(sock, buffer) < 0) return -1;
+    if (send_response(session, buffer) < 0) return -1;
 
     return 0;
 }
 
-static int send_response(const int sock, const char *response)
+int send_response(const Session *session, const char *response)
 {
-    if (send(sock, response, strlen(response), 0) < 0)
+    if (send(session->sock, response, strlen(response), 0) < 0)
     {
         perror("send");
         return -1;
     }
-    if (send(sock, "\r\n", 2, 0) < 0)
+    if (send(session->sock, "\r\n", 2, 0) < 0)
     {
         perror("send");
         return -2;
@@ -79,11 +79,11 @@ static int send_response(const int sock, const char *response)
     return 0;
 }
 
-static int send_logout(const int sock, const char *username)
+static int send_logout(const Session *session)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, sizeof buffer, SERVER_LOGOUT, username);
-    if (send_response(sock, buffer) < 0) return -1;
+    snprintf(buffer, sizeof buffer, SERVER_LOGOUT, session->username);
+    if (send_response(session, buffer) < 0) return -1;
 
     return 0;
 }
@@ -156,6 +156,15 @@ static int send_logout(const int sock, const char *username)
 //     return 0;
 // }
 
+int complete_command(const Session *session, const char *opt_args, const char *command)
+{
+    char buffer[BUFFER_SIZE];
+    snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_COMPLETED, session->current_tag, opt_args, command);
+    if (send_response(session, buffer) < 0) return -1;
+
+    return 0;
+}
+
 static int handle_login(Session *session, char *tok[MAX_TOK])
 {
     //TODO validate credentials
@@ -168,11 +177,10 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
 
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_LOGIN_OK, tok[0], SERVER_CAPABILITIES);
-    if (send_response(session->sock, buffer) < 0) return -2;
+    if (send_response(session, buffer) < 0) return -2;
 
-    snprintf(session->current_path, BUFFER_SIZE, "%s/%s/Maildir/new", FILE_PATH_MAILDIR, session->username); //TODO
+    snprintf(session->current_path, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, session->username); //TODO
     session->logged_in = true;
-
 
     return 0;
 }
@@ -205,7 +213,7 @@ static int handle_input(char *input, Session *session)
 
     if (strncasecmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
     {
-        return send_capabilities(session->sock, tok);
+        return send_capabilities(session, tok);
     }
     if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0)
     {
@@ -219,17 +227,19 @@ static int handle_input(char *input, Session *session)
     }
     if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
     {
-        return send_logout(session->sock, username);
+        return send_logout(session);
     }
     if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
     {
-        return handle_search(session->sock, tok);
+        strncpy(session->current_tag, tok[0], MAX_TAG_SIZE);
+        return maildir_list(session, tok[2], tok[3]);
     }
     if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
     {
     }
     if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
     {
+        return handle_search(session->sock, tok);
     }
     if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
     {
@@ -240,19 +250,20 @@ static int handle_input(char *input, Session *session)
 
     }
 
-
     return -3;
 }
 
 static void* handle_client(void *arg)
 {
-    Session *session = arg;
+    Session session;
+    memcpy(&session, arg, sizeof(Session));
+    free(arg);
+    session.thread_id = pthread_self(); // the right way to "copy"
 
-    if (send_greet(session->sock) < 0)
+    if (send_greet(&session) < 0)
     {
         fprintf(stderr, "Failed to send greet");
-        close(session->sock);
-        free(session);
+        close(session.sock);
         return NULL;
         //TODO
     } //TODO handle unauthorized/authorized separately
@@ -260,29 +271,32 @@ static void* handle_client(void *arg)
     for (;;)
     {
         char buffer[BUFFER_SIZE] = {0};
-        if (recv(session->sock, buffer, BUFFER_SIZE, 0) < 0) //TODO timeout?
+        if (recv(session.sock, buffer, BUFFER_SIZE, 0) < 0) //TODO timeout?
         {
             perror("Couldn't read");
-            // close(session->sock); //TODO check
-            free(session);
             break;
         }
-        handle_input(buffer, session);
+        handle_input(buffer, &session);
     }
-
 
     return NULL;
 }
 
 static void init_session(Session *session)
 {
+    session->current_path[BUFFER_SIZE - 1] = 0;
+    session->current_tag[MAX_TAG_SIZE] = 0;
+    session->username[MAX_USER_LEN - 1] = 0;
     session->timestamp = time(NULL);
     session->logged_in = false;
 }
 
-static void accept_incoming(const int sock)
+static void* accept_incoming(void *arg)
 {
     //TODO thread pool (no prio)
+
+    const int sock = *(int *) arg;
+    free(arg);
 
     for (;;)
     {
@@ -308,21 +322,41 @@ static void accept_incoming(const int sock)
         }
         pthread_detach(session->thread_id);
     }
+
+    return NULL;
 }
 
-void start_server(const ServerConfig config)
+static void init_server(const ServerConfig config)
 {
-    int sock;
-    assertmsg((sock = socket(AF_INET, SOCK_STREAM, 0)) != -1, "Couldn't create socket");
+    int *sock = malloc(sizeof(int));
+    assertmsg((*sock = socket(AF_INET, SOCK_STREAM, 0)) != -1, "Couldn't create socket");
     int optval = 1;
-    assertmsg(setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof (int)) != -1, "Couldn't set options");
+    assertmsg(setsockopt(*sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof (int)) != -1, "Couldn't set options");
     struct sockaddr_in server_addr =
     {
         .sin_family = AF_INET,
         .sin_port = htons(config.port),
         .sin_addr.s_addr = htons(config.address.ip_address)
     };
-    assertmsg(bind(sock, (struct sockaddr*) &server_addr, sizeof (struct sockaddr)) != -1, "Couldn't bind socket");
-    assertmsg(listen(sock, QUEUE_SIZE) != -1, "Couldn't set queue");
-    accept_incoming(sock);
+    assertmsg(bind(*sock, (struct sockaddr*) &server_addr, sizeof (struct sockaddr)) != -1, "Couldn't bind socket");
+    assertmsg(listen(*sock, QUEUE_SIZE) != -1, "Couldn't set queue");
+    assertmsg(pthread_create(&server_thread_id, NULL, accept_incoming, sock) == 0, "Couldn't create server thread");
+    assertmsg(pthread_detach(server_thread_id) == 0, "Couldn't detach server thread");
+}
+
+void start_server(const ServerConfig config)
+{
+    init_server(config);
+
+    puts("Press ENTER to exit!");
+    getchar();
+    exit(0);
+}
+
+void cleanup_server(void)
+{
+    if (pthread_cancel(server_thread_id) != 0)
+    {
+        fprintf(stderr, "Couldn't cancel server thread.");
+    }
 }

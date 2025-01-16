@@ -12,23 +12,27 @@ enum
     MAX_EMAILS_PER_DIR = 512,
 };
 
+#define MAILDIR_ROOT "Maildir"
+#define FORMAT_STR_MAILDIR "%s/%s/"MAILDIR_ROOT"/%s/%s;%s"
+
+const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"};
+
 /*--------SELECT--------*/
 #define S_INBOX "INBOX"
-
-
 
 /*--------LIST--------*/
 enum TraversalAttributes //TODO rewrite as STORE remove T_REC and T_SAME_LEVEL
 {
-    T_REC             = (1 << 0),
-    T_HAS_NO_CHILDREN = (1 << 1),
-    T_HAS_CHILDREN    = (1 << 2),
-    T_SAME_LEVEL      = (1 << 3)
+    // T_REC             = (1 << 0),
+    T_HAS_NO_CHILDREN = (1 << 0),
+    T_HAS_CHILDREN    = (1 << 1),
+    // T_SAME_LEVEL      = (1 << 3)
 };
 
 #define L_HAS_CHILDREN_STR "\\HasChildren"
-#define L_NO_CHILDREN_STR "\\HasNoChildren"
+#define L_HAS_NO_CHILDREN_STR "\\HasNoChildren"
 
+#define L_RESPONSE_STRING "* LIST (%s) \"/\" INBOX%s"
 
 /*--------STORE--------*/
 struct Flag

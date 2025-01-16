@@ -11,6 +11,7 @@
 
 enum
 {
+    MAX_TAG_SIZE = 128,
     MAX_USER_LEN = 256,
 };
 
@@ -32,8 +33,12 @@ typedef struct
     pthread_t thread_id;
     char username[MAX_USER_LEN];
     char current_path[BUFFER_SIZE];
+    char current_tag[MAX_TAG_SIZE + 1];
     time_t timestamp;
     bool logged_in;
 } Session;
 
 void start_server(ServerConfig config);
+int send_response(const Session *session, const char *response);
+int complete_command(const Session *session, const char *opt_args, const char *command);
+void cleanup_server(void);

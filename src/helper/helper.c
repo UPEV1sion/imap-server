@@ -103,7 +103,3 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     return 0;
 }
 
-void cleanup_server()
-{
-
-}
