@@ -7,7 +7,6 @@
 enum
 {
     DIR_NAME_LEN       = 3,
-    NUM_FLAGS          = 4,
     MAX_FILE_NAME      = 256,
     MAX_EMAILS_PER_DIR = 512,
 };
@@ -17,8 +16,16 @@ enum
 
 const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"};
 
+
+
+
+
 /*--------SELECT--------*/
 #define S_INBOX "INBOX"
+
+
+
+
 
 /*--------LIST--------*/
 enum TraversalAttributes //TODO rewrite as STORE remove T_REC and T_SAME_LEVEL
@@ -34,6 +41,10 @@ enum TraversalAttributes //TODO rewrite as STORE remove T_REC and T_SAME_LEVEL
 
 #define L_RESPONSE_STRING "* LIST (%s) \"/\" INBOX%s"
 
+
+
+
+
 /*--------STORE--------*/
 struct Flag
 {
@@ -44,6 +55,10 @@ struct Flag
 #define STORE_ADD_FLAGS "+FLAGS"
 #define STORE_REMOVE_FLAGS "-FLAGS"
 #define STORE_REPLACE_FLAGS "=FLAGS"
+
+
+
+
 
 /*--------STORE/FETCH:Flags--------*/
 #define F_ANSWERED_STR "\\Answered"
@@ -81,8 +96,47 @@ typedef struct
     size_t message_count;
 } EmailContext;
 
+
+
+
+
 /*--------SEARCH:Criteria--------*/
 //TODO Paul: ALL, ANSWERED, DELETED, FLAGGED, SEEN
 
 
-// TODO: LIST lists all folders: Flags \Unseen (Box has unseen messages), \NoInferiors (no children), \HasChildren
+
+
+
+/*--------FETCH--------*/
+const static char *FETCH_DATA_ITEMS[] = {
+    "ALL",
+    "BODY[%s]<%s>",
+    "ENVELOPE",
+    "FLAGS",
+    "HEADER",
+    "UID"
+};
+
+/*--------FETCH:REGEX BODY ARG--------*/
+struct BodyArg
+{
+    char *regex_arg;
+    int (*function)(const char *, const EmailContext *);
+};
+
+int F_handle_flag(const char *, const EmailContext *);
+int F_handle_header(const char *, const EmailContext *);
+int F_handle_header_field(const char *, const EmailContext *);
+int F_handle_header_fields_not(const char *, const EmailContext *);
+int F_text(const char *, const EmailContext *);
+int F_MIME(const char *, const EmailContext *);
+
+const static struct BodyArg BODY_ARGS[]
+{
+    {"FLAGS", F_handle_flag},
+    {"HEADER", F_handle_header},
+    {"HEADER\\.FIELDS", F_handle_header_field},
+    {"HEADER\\.FIELD\\.NOT", F_handle_header_fields_not},
+    {"TEXT", F_text},
+    {"\\d+", F_MIME}
+};
