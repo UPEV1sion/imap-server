@@ -90,7 +90,7 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
         return -2;
     }
     char *cursor = input;
-    uint32_t i   = 0;
+    size_t i        = 0;
     while (regexec(&regex, cursor, 1, matches, 0) == 0)
     {
         cursor[matches[0].rm_eo] = 0;
@@ -102,4 +102,3 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
 
     return 0;
 }
-

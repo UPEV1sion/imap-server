@@ -1,5 +1,6 @@
 #include "server.h"
 
+#include <iso646.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -40,6 +41,7 @@ static pthread_t server_thread_id;
 #define CLIENT_SEARCH "SEARCH"
 #define CLIENT_FETCH "FETCH"
 #define CLIENT_SELECT "SELECT"
+#define CLIENT_EXPUNGE "EXPUNGE"
 
 enum
 {
@@ -76,15 +78,6 @@ int send_response(const Session *session, const char *response)
         perror("send");
         return -2;
     }
-    return 0;
-}
-
-static int send_logout(const Session *session)
-{
-    char buffer[BUFFER_SIZE];
-    snprintf(buffer, sizeof buffer, SERVER_LOGOUT, session->username);
-    if (send_response(session, buffer) < 0) return -1;
-
     return 0;
 }
 
@@ -208,8 +201,9 @@ static int handle_input(char *input, Session *session)
     char *tok[MAX_TOK] = {NULL};
     if (tokenize_string(tok, input) != 0) return -1;
 
-    const char *username = tok[0];
-    const char *command  = tok[1];
+    const char *tag     = tok[0];
+    const char *command = tok[1];
+    strncpy(session->current_tag, tag, MAX_TAG_SIZE);
 
     if (strncasecmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
     {
@@ -227,11 +221,10 @@ static int handle_input(char *input, Session *session)
     }
     if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
     {
-        return send_logout(session);
+        return complete_command(session, "", "LOGOUT");
     }
     if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
     {
-        strncpy(session->current_tag, tok[0], MAX_TAG_SIZE);
         return maildir_list(session, tok[2], tok[3]);
     }
     if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
@@ -239,7 +232,7 @@ static int handle_input(char *input, Session *session)
     }
     if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
     {
-        return handle_search(session->sock, tok);
+        return maildir_search(session, tok);
     }
     if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
     {
@@ -247,7 +240,11 @@ static int handle_input(char *input, Session *session)
     }
     if (strncasecmp(command, CLIENT_SELECT, sizeof(CLIENT_SELECT) - 1) == 0)
     {
-
+        //TODO important
+    }
+    if (strncasecmp(command, CLIENT_EXPUNGE, sizeof(CLIENT_EXPUNGE) - 1) == 0)
+    {
+        return maildir_expunge(session);
     }
 
     return -3;
@@ -285,10 +282,10 @@ static void* handle_client(void *arg)
 static void init_session(Session *session)
 {
     session->current_path[BUFFER_SIZE - 1] = 0;
-    session->current_tag[MAX_TAG_SIZE] = 0;
-    session->username[MAX_USER_LEN - 1] = 0;
-    session->timestamp = time(NULL);
-    session->logged_in = false;
+    session->current_tag[MAX_TAG_SIZE]     = 0;
+    session->username[MAX_USER_LEN - 1]    = 0;
+    session->timestamp                     = time(NULL);
+    session->logged_in                     = false;
 }
 
 static void* accept_incoming(void *arg)

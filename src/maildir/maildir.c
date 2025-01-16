@@ -42,22 +42,7 @@ static void iterate_message_set(
     }
 }
 
-// static int stat_folder(const char *path, enum TraversalAttributes *folder_attr)
-// {
-//     DIR *dir;
-//     struct dirent *user_entry;
-//     if ((dir = opendir(path)) == NULL)
-//     {
-//         fprintf(stderr, "Couldn't open Maildir\n");
-//         return -1;
-//     }
-//     while ((user_entry = readdir(dir)))
-//     {
-//
-//     }
-//
-//     closedir(dir);
-// }
+
 
 static void list_build_attributes_string(char *buffer, const enum TraversalAttributes folder_attr)
 {
@@ -94,7 +79,6 @@ static void rec_traverse_maildir(const Session *session, const char *path)
 {
     //TODO rewrite...
     DIR *dir;
-    struct dirent *last_entry = NULL;
     struct dirent *user_entry;
     if ((dir = opendir(path)) == NULL)
     {
@@ -130,7 +114,10 @@ static void rec_traverse_maildir(const Session *session, const char *path)
     }
     notify_client(session, folder_attr, path);
 
-    closedir(dir);
+    if (closedir(dir) < 0)
+    {
+        fprintf(stderr, "Couldn't close Maildir\n");
+    }
 }
 
 
@@ -202,19 +189,23 @@ int maildir_create(const char *name)
     {
         ret |= mkdir(FILE_PATH_MAILDIR, 0700);
     }
-    closedir(dir);
+    if (closedir(dir) < 0)
+    {
+        fprintf(stderr, "Couldn't close dir");
+        return -2;
+    }
 
     ret |= mkdir(user_root, 0700);
     ret |= mkdir(user_maildir, 0700);
     ret |= mkdir(cur_buf, 0700);
     ret |= mkdir(new_buf, 0700);
     ret |= mkdir(tmp_buf, 0700);
-    unlock_mutex(-2);
+    unlock_mutex(-3);
 
     return ret;
 }
 
-char* maildir_search(const char *name)
+int maildir_search(const Session *session, const char *params)
 {
     return NULL;
 }
@@ -302,7 +293,11 @@ static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_
             (*mail_count)++;
         }
     }
-    closedir(dir);
+    if (closedir(dir) < 0)
+    {
+        fprintf(stderr, "Couldn't open dir");
+        return -5;
+    }
 
     return 0;
 }
@@ -310,12 +305,11 @@ static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_
 
 static int retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
 {
-    static const char *dirs[] = {"cur", "new"};
     int mail_count            = 0; //TODO should be a size_t or ssize_t
-    for (int i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i)
+    for (int i = 0; i < 2; ++i)
     {
         char current_mailbox[BUFFER_SIZE];
-        snprintf(current_mailbox, BUFFER_SIZE, "%s/%s", path, dirs[i]);
+        snprintf(current_mailbox, BUFFER_SIZE, "%s/%s", path, MAILDIR_FOLDERS[i]);
 
         process_mailbox(current_mailbox, emails, &mail_count);
     }
@@ -529,13 +523,15 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
 
     unlock_mutex(-2);
 
+    if (complete_command(session, "", "STORE") < 0) return -3;
+
     return retval;
 }
 
-int maildir_expunge(const Session *session)
+static int expunge_folder(const char *path)
 {
     DIR *dir;
-    if ((dir = opendir(session->current_path)) == NULL)
+    if ((dir = opendir(path)) == NULL)
     {
         fprintf(stderr, "Couldn't open dir");
         return -1;
@@ -548,7 +544,7 @@ int maildir_expunge(const Session *session)
             continue;
 
         char full_path[BUFFER_SIZE];
-        snprintf(full_path, BUFFER_SIZE, "%s/%s", session->current_path, user_entry->d_name);
+        snprintf(full_path, BUFFER_SIZE, "%s/%s", path, user_entry->d_name);
 
         enum Flags flags = 0;
         retrieve_flags(&flags, user_entry->d_name);
@@ -563,7 +559,25 @@ int maildir_expunge(const Session *session)
         }
     }
 
-    closedir(dir);
+    if (closedir(dir) < 0)
+    {
+        fprintf(stderr, "Couldn't close dir");
+        return -3;
+    }
+
+    return 0;
+}
+
+int maildir_expunge(const Session *session)
+{
+    for (int i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
+    {
+        char buffer[BUFFER_SIZE];
+        snprintf(buffer, BUFFER_SIZE, "%s/%s", session->current_path, MAILDIR_FOLDERS[i]);
+        if (expunge_folder(buffer) < 0) return -1;
+    }
+
+    if (complete_command(session, "", "EXPUNGE") < 0) return -4;
 
     return 0;
 }
