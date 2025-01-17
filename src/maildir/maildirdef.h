@@ -20,14 +20,14 @@ const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"};
 
 
 
-/*--------SELECT--------*/
+/*----------------SELECT----------------*/
 #define S_INBOX "INBOX"
 
 
 
 
 
-/*--------LIST--------*/
+/*----------------LIST----------------*/
 enum TraversalAttributes //TODO rewrite as STORE remove T_REC and T_SAME_LEVEL
 {
     // T_REC             = (1 << 0),
@@ -45,7 +45,7 @@ enum TraversalAttributes //TODO rewrite as STORE remove T_REC and T_SAME_LEVEL
 
 
 
-/*--------STORE--------*/
+/*----------------STORE----------------*/
 struct Flag
 {
     char short_flag;
@@ -60,7 +60,7 @@ struct Flag
 
 
 
-/*--------STORE/FETCH:Flags--------*/
+/*----------------STORE/FETCH:Flags----------------*/
 #define F_ANSWERED_STR "\\Answered"
 #define F_DELETE_STR "\\Deleted"
 #define F_FLAGGED_STR "\\Flagged"
@@ -100,43 +100,52 @@ typedef struct
 
 
 
-/*--------SEARCH:Criteria--------*/
+/*----------------SEARCH:Criteria----------------*/
 //TODO Paul: ALL, ANSWERED, DELETED, FLAGGED, SEEN
 
 
 
 
 
-/*--------FETCH--------*/
-const static char *FETCH_DATA_ITEMS[] = {
-    "ALL",
-    "BODY[%s]<%s>",
-    "ENVELOPE",
-    "FLAGS",
-    "HEADER",
-    "UID"
-};
-
-/*--------FETCH:REGEX BODY ARG--------*/
-struct BodyArg
+/*----------------FETCH----------------*/
+struct FETCH_mode
 {
     char *regex_arg;
-    int (*function)(const char *, const EmailContext *);
+    int (*function)(const Session *, const char *, const EmailContext *);
 };
 
-int F_handle_flag(const char *, const EmailContext *);
-int F_handle_header(const char *, const EmailContext *);
-int F_handle_header_field(const char *, const EmailContext *);
-int F_handle_header_fields_not(const char *, const EmailContext *);
-int F_text(const char *, const EmailContext *);
-int F_MIME(const char *, const EmailContext *);
+int FETCH_handle_ALL(const Session *, const char *, const EmailContext *);
+int FETCH_handle_BODY(const Session *, const char *, const EmailContext *);
+int FETCH_handle_ENVELOPE(const Session *, const char *, const EmailContext *);
+int FETCH_handle_FLAGS(const Session *, const char *, const EmailContext *);
+int FETCH_handle_UID(const Session *, const char *, const EmailContext *);
 
-const static struct BodyArg BODY_ARGS[]
+
+const static struct FETCH_mode FETCH_DATA_ITEMS[]
 {
-    {"FLAGS", F_handle_flag},
-    {"HEADER", F_handle_header},
-    {"HEADER\\.FIELDS", F_handle_header_field},
-    {"HEADER\\.FIELD\\.NOT", F_handle_header_fields_not},
-    {"TEXT", F_text},
-    {"\\d+", F_MIME}
+    {"ALL", FETCH_handle_ALL},
+    {"BODY[.*?](?:<.*?>)?", FETCH_handle_BODY}, // ?: 0,1 times, (?:) non capturing group (to group the expression and not separate it), *?: 0 to infinity non greedy
+    {"ENVELOPE", FETCH_handle_ENVELOPE},
+    {"FLAGS", FETCH_handle_FLAGS},
+    {"UID", FETCH_handle_UID}
+};
+
+
+/*----------------FETCH:REGEX BODY ARG----------------*/
+
+int FETCH_BODY_handle_FLAGS(const Session *, const char *, const EmailContext *);
+int FETCH_BODY_handle_HEADER(const Session *, const char *, const EmailContext *);
+int FETCH_BODY_handle_header_FIELDS(const Session *, const char *, const EmailContext *);
+int FETCH_BODY_handle_HEADER_FIELDS_NOT(const Session *, const char *, const EmailContext *);
+int FETCH_BODY_TEXT(const Session *, const char *, const EmailContext *);
+int FETCH_BODY_MIME(const Session *, const char *, const EmailContext *);
+
+const static struct FETCH_mode BODY_ARGS[]
+{
+    {"FLAGS", FETCH_BODY_handle_FLAGS},
+    {"HEADER", FETCH_BODY_handle_HEADER},
+    {"HEADER\\.FIELDS", FETCH_BODY_handle_header_FIELDS},
+    {"HEADER\\.FIELD\\.NOT", FETCH_BODY_handle_HEADER_FIELDS_NOT},
+    {"TEXT", FETCH_BODY_TEXT},
+    {"\\d+", FETCH_BODY_MIME}
 };

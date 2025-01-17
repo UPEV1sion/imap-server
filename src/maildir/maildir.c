@@ -82,7 +82,7 @@ static void rec_traverse_maildir(const Session *session, const char *path)
     if ((dir = opendir(path)) == NULL)
     {
         fprintf(stderr, "Couldn't open Maildir\n");
-        return;
+        goto END;
     }
 
     enum TraversalAttributes folder_attr = T_HAS_NO_CHILDREN;
@@ -109,12 +109,11 @@ static void rec_traverse_maildir(const Session *session, const char *path)
             folder_attr = T_HAS_CHILDREN;
             rec_traverse_maildir(session, full_path);
         }
-    SKIP:
-
-
+        SKIP:
     }
     notify_client(session, folder_attr, path);
 
+    END:
     if (closedir(dir) < 0)
     {
         fprintf(stderr, "Couldn't close Maildir\n");
@@ -172,16 +171,16 @@ int maildir_list(const Session *session, const char *reference, const char *patt
     return 0;
 }
 
-int maildir_create(const char *name)
+int maildir_create(const Session *session, const char *name)
 {
     lock_mutex(-1);
     int ret = 0;
 
     char user_root[BUFFER_SIZE], user_maildir[BUFFER_SIZE];
     char cur_buf[BUFFER_SIZE], new_buf[BUFFER_SIZE], tmp_buf[BUFFER_SIZE];
-    snprintf(user_root, BUFFER_SIZE, "%s/%s", FILE_PATH_MAILDIR, name);
+    snprintf(user_root, BUFFER_SIZE, "%s/%s", FILE_PATH_MAILDIR, name); //TODO check
     snprintf(user_maildir, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, name);
-    snprintf(cur_buf, BUFFER_SIZE, "%s/%s/Maildir/cur", FILE_PATH_MAILDIR, name);
+    snprintf(cur_buf, BUFFER_SIZE, "%s/%s/Maildir/cur", FILE_PATH_MAILDIR, name); //TODO use MAILDIR_FOLDERS
     snprintf(new_buf, BUFFER_SIZE, "%s/%s/Maildir/new", FILE_PATH_MAILDIR, name);
     snprintf(tmp_buf, BUFFER_SIZE, "%s/%s/Maildir/tmp", FILE_PATH_MAILDIR, name);
 
@@ -193,7 +192,8 @@ int maildir_create(const char *name)
     if (closedir(dir) < 0)
     {
         fprintf(stderr, "Couldn't close dir");
-        return -2;
+        ret = -2;
+        goto END;
     }
 
     ret |= mkdir(user_root, 0700);
@@ -201,7 +201,11 @@ int maildir_create(const char *name)
     ret |= mkdir(cur_buf, 0700);
     ret |= mkdir(new_buf, 0700);
     ret |= mkdir(tmp_buf, 0700);
-    unlock_mutex(-3);
+
+    if (complete_command(session, "", "CREATE") < 0) ret = -3;
+
+    END:
+    unlock_mutex(-4);
 
     return ret;
 }
@@ -263,10 +267,12 @@ static int retrieve_dir(char *dir_buffer, const char *path)
 static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_PER_DIR], int *mail_count)
 {
     DIR *dir;
+    int retval = 0;
     if ((dir = opendir(current_mailbox)) == NULL)
     {
         fprintf(stderr, "Couldn't open dir");
-        return -1;
+        retval  = -1;
+        goto END;
     }
     struct dirent *user_entry;
     for (int j = 0; j < MAX_EMAILS_PER_DIR && (user_entry = readdir(dir)) != NULL; ++j)
@@ -288,19 +294,34 @@ static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_
         if (S_ISREG(file_stat.st_mode))
         {
             current_email->timestamp = file_stat.st_mtim.tv_sec;
-            if (retrieve_email_id(current_email->id, user_entry->d_name) != 0) return -2; //FIXME closedir!
-            if (retrieve_flags(&current_email->flags, user_entry->d_name) != 0) return -3;
-            if (retrieve_dir(current_email->dir, current_mailbox) != 0) return -4;
+            if (retrieve_email_id(current_email->id, user_entry->d_name) != 0)
+            {
+                retval = -2;
+                goto END;
+            }
+
+            if (retrieve_flags(&current_email->flags, user_entry->d_name) != 0)
+            {
+                retval = -3;
+                goto END;
+            }
+
+            if (retrieve_dir(current_email->dir, current_mailbox) != 0)
+            {
+                retval = -4;
+                goto END;
+            }
             (*mail_count)++;
         }
     }
+    END:
     if (closedir(dir) < 0)
     {
         fprintf(stderr, "Couldn't open dir");
-        return -5;
+        retval = -5;
     }
 
-    return 0;
+    return retval;
 }
 
 
@@ -312,7 +333,7 @@ static int retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
         char current_mailbox[BUFFER_SIZE];
         snprintf(current_mailbox, BUFFER_SIZE, "%s/%s", path, MAILDIR_FOLDERS[i]);
 
-        process_mailbox(current_mailbox, emails, &mail_count);
+        if (process_mailbox(current_mailbox, emails, &mail_count) < 0) return -1;
     }
     return mail_count;
 }
@@ -498,32 +519,48 @@ static void handle_flag_input(const char *flag_action, EmailContext *email_conte
     iterate_message_set(email_context, set_mail_directory, NULL);
 }
 
+static int build_mail_context(EmailContext *context, char *message_set, const char *path)
+{
+    int mail_count;
+    if ((mail_count = retrieve_mails(path, context->emails)) < 0) return mail_count;
+    context->message_count = parse_message_set(&context->message_nums, message_set, mail_count);
+    //TODO more complex 2:4,7,10:*
+
+    if (mail_count < context->message_count)
+    {
+        fprintf(stderr, "Message quantity too large!");
+        return -2;
+
+    }
+
+    qsort(context->emails, mail_count, sizeof(Email), email_comp);
+
+    return mail_count;
+}
+
 int maildir_store(const Session *session, char *message_set, const char *flag_action, const char *flags)
 {
     lock_mutex(-1);
 
+    int retval = 0;
     EmailContext old_context = {0};
     EmailContext new_context = {0};
 
-    int mail_count;
-    if ((mail_count = retrieve_mails(session->current_path, old_context.emails)) < 0) return mail_count;
-    old_context.message_count = parse_message_set(&old_context.message_nums, message_set, mail_count);
-    //TODO more complex 2:4,7,10:*
-
-    if (mail_count < old_context.message_count)
+    if (build_mail_context(&old_context, message_set, session->current_path) < 0)
     {
-        fprintf(stderr, "Message quantity too large!");
-        return -1;
+        retval = -2;
+        goto END;
     }
 
-    qsort(old_context.emails, mail_count, sizeof(Email), email_comp); // sort by timestamp (last edited)
+     // sort by timestamp (last edited)
     memcpy(&new_context, &old_context, sizeof(EmailContext));
 
     handle_flag_input(flag_action, &new_context, flags);
-    const int retval = transfer_email_context(&old_context, &new_context, session->username);
+    retval = transfer_email_context(&old_context, &new_context, session->username);
 
-    if (complete_command(session, "", "STORE") < 0) return -3;
+    if (complete_command(session, "", "STORE") < 0) retval = -3;
 
+    END:
     unlock_mutex(-2);
 
 
@@ -532,11 +569,13 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
 
 static int expunge_folder(const char *path)
 {
+    int retval = 0;
     DIR *dir;
     if ((dir = opendir(path)) == NULL)
     {
         fprintf(stderr, "Couldn't open dir");
-        return -1;
+        retval = -1;
+        goto END;
     }
 
     struct dirent *user_entry;
@@ -556,36 +595,44 @@ static int expunge_folder(const char *path)
             if (remove(full_path) != 0)
             {
                 fprintf(stderr, "Couldn't remove file: %s", full_path);
-                return -2;
+                retval = -2;
+                goto END;
             }
         }
     }
 
+    END:
     if (closedir(dir) < 0)
     {
         fprintf(stderr, "Couldn't close dir");
-        return -3;
+        retval = -3;
     }
 
-    return 0;
+    return retval;
 }
 
 int maildir_expunge(const Session *session)
 {
     lock_mutex(-1);
+    int retval = 0;
 
     for (int i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
     {
         char buffer[BUFFER_SIZE];
         snprintf(buffer, BUFFER_SIZE, "%s/%s", session->current_path, MAILDIR_FOLDERS[i]);
-        if (expunge_folder(buffer) < 0) return -1;
+        if (expunge_folder(buffer) < 0)
+        {
+            retval = -2;
+            goto END;
+        }
     }
 
-    if (complete_command(session, "", "EXPUNGE") < 0) return -4;
+    if (complete_command(session, "", "EXPUNGE") < 0) retval = -3;
 
+    END:
     unlock_mutex(-2);
 
-    return 0;
+    return retval;
 }
 
 //
@@ -598,7 +645,7 @@ int maildir_select(const Session *session, const char *dir)
     return 0;
 }
 
-static void F_construct_flag_str(char *buffer, const enum Flags flags)
+static void FETCH_BODY_construct_flag_str(char *buffer, const enum Flags flags)
 {
     size_t offset = 0;
     for (int i = 0; i < sizeof STORE_FLAGS / sizeof STORE_FLAGS[0]; ++i)
@@ -616,65 +663,60 @@ static void F_construct_flag_str(char *buffer, const enum Flags flags)
     buffer[offset - 1] = 0;
 }
 
-int F_handle_flag(const char *flag, const EmailContext *context)
+int FETCH_BODY_handle_FLAGS(const Session *session, const char *flag, const EmailContext *context)
 {
-    (void) flag;
-    for (int i = 0; i < MAX_EMAILS_PER_DIR; ++i)
-    {
-        const uint32_t email_index = context->message_nums[i];
-        const Email *current_email = context->emails + email_index;
-        char response_buffer[BUFFER_SIZE];
-        char flag_buffer[BUFFER_SIZE];
-        F_construct_flag_str(flag_buffer, current_email->flags);
-        snprintf(response_buffer, BUFFER_SIZE, "* %d FETCH (FLAGS (%s))", i, flag_buffer);
-    }
+
+}
+
+int FETCH_BODY_handle_HEADER(const Session *session, const char *header, const EmailContext *context)
+{
 
     return 0;
 }
 
-int F_handle_header(const char *header, const EmailContext *context)
+int FETCH_BODY_handle_header_FIELDS(const Session *session, const char *header_field, const EmailContext *context)
 {
     return 0;
 }
 
-int F_handle_header_field(const char *header_field, const EmailContext *context)
+int FETCH_BODY_handle_HEADER_FIELDS_NOT(const Session *session, const char *neg_header_field, const EmailContext *context)
 {
     return 0;
 }
 
-int F_handle_header_fields_not(const char *neg_header_field, const EmailContext *context)
+int FETCH_BODY_TEXT(const Session *session, const char *text, const EmailContext *context)
 {
     return 0;
 }
 
-int F_text(const char *text, const EmailContext *context)
+int FETCH_BODY_MIME(const Session *session, const char *mime, const EmailContext *context)
 {
     return 0;
 }
 
-int F_MIME(const char *, const EmailContext *context)
+int FETCH_handle_ALL(const Session *session, const char *all, const EmailContext *context)
 {
+
     return 0;
 }
 
-
-static int parse_body_args(const char *args, const EmailContext *context)
+int FETCH_handle_BODY(const Session *session, const char *args, const EmailContext *context)
 {
     regex_t regex;
-    regmatch_t matches[1];
 
     for (int i = 0; i < sizeof BODY_ARGS / sizeof BODY_ARGS[0]; ++i)
     {
+        regmatch_t matches[1];
         if (regcomp(&regex, BODY_ARGS[i].regex_arg, REG_EXTENDED))
         {
             fprintf(stderr, "Regex compilation failed!");
-            return -2;
+            return -1;
         }
         const char *cursor   = args;
         size_t counter = 0;
         while (regexec(&regex, cursor, 1, matches, 0) == 0)
         {
-            BODY_ARGS[i].function(cursor + matches[0].rm_so, context);
+            BODY_ARGS[i].function(session, cursor + matches[0].rm_so, context);
             if (counter >= MAX_TOK) break;
             cursor += matches[0].rm_eo + 1;
             counter++;
@@ -686,15 +728,98 @@ static int parse_body_args(const char *args, const EmailContext *context)
     return 0;
 }
 
-int maildir_fetch(const Session *session, const char *message_set, const char *data_item)
+int FETCH_handle_ENVELOPE(const Session *session, const char *envelope, const EmailContext *context)
 {
-    lock_mutex(-1);
-
-
-    if (complete_command(session, "", "FETCH") < 0) return -3;
-    unlock_mutex(-2);
 
     return 0;
+}
+
+int FETCH_handle_FLAGS(const Session *session, const char *flags, const EmailContext *context)
+{
+    (void) flags;
+    int retval = 0;
+    for (int i = 0; i < MAX_EMAILS_PER_DIR; ++i)
+    {
+        const uint32_t email_index = context->message_nums[i] - 1;
+        const Email *current_email = context->emails + email_index;
+        char response_buffer[BUFFER_SIZE];
+        char flag_buffer[BUFFER_SIZE];
+        FETCH_BODY_construct_flag_str(flag_buffer, current_email->flags);
+        snprintf(response_buffer, BUFFER_SIZE, "* %d FETCH (FLAGS (%s))", i, flag_buffer);
+        retval |= send_response(session, response_buffer);
+    }
+
+    return retval;
+}
+
+int FETCH_handle_UID(const Session *session, const char *uid, const EmailContext *context)
+{
+    (void)uid;
+    int retval = 0;
+    for (size_t i = 0; i < context->message_count; ++i)
+    {
+        const uint32_t email_index = context->message_nums[i] - 1;
+        const Email *current_email = context->emails + email_index;
+        char buffer[BUFFER_SIZE];
+        snprintf(buffer, BUFFER_SIZE, "* %u FETCH %s",email_index + 1, current_email->id);
+        retval |= send_response(session, buffer);
+    }
+
+    return retval;
+}
+
+
+static int select_fetch_mode(const Session *session, const EmailContext *context, const char *data_item)
+{
+    regex_t regex;
+
+    for (int i = 0; i < sizeof FETCH_DATA_ITEMS / sizeof FETCH_DATA_ITEMS[0]; ++i)
+    {
+        regmatch_t matches[1];
+        if (regcomp(&regex, FETCH_DATA_ITEMS[i].regex_arg, REG_EXTENDED))
+        {
+            fprintf(stderr, "Regex compilation failed!");
+            return -1;
+        }
+        const char *cursor   = data_item;
+        size_t counter = 0;
+        while (regexec(&regex, cursor, 1, matches, 0) == 0)
+        {
+            FETCH_DATA_ITEMS[i].function(session, cursor + matches[0].rm_so, context);
+            if (counter >= MAX_TOK) break;
+            cursor += matches[0].rm_eo + 1;
+            counter++;
+        }
+    }
+
+    regfree(&regex);
+
+    return 0;
+}
+
+int maildir_fetch(const Session *session, char *message_set, const char *data_item)
+{
+    lock_mutex(-1);
+    int retval = 0;
+    EmailContext context = {0};
+    if (build_mail_context(&context, message_set,session->current_path) < 0)
+    {
+        retval = -2;
+        goto END;
+    }
+
+    if (select_fetch_mode(session, &context, data_item) < 0 )
+    {
+        retval = -3;
+        goto END;
+    }
+
+    if (complete_command(session, "", "FETCH") < 0) retval = -4;
+
+    END:
+    unlock_mutex(-5);
+
+    return retval;
 }
 
 void cleanup_maildir(void)

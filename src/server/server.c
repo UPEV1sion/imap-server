@@ -42,6 +42,7 @@ static pthread_t server_thread_id;
 #define CLIENT_FETCH "FETCH"
 #define CLIENT_SELECT "SELECT"
 #define CLIENT_EXPUNGE "EXPUNGE"
+#define CLIENT_CREATE "CREATE"
 
 enum
 {
@@ -245,6 +246,10 @@ static int handle_input(char *input, Session *session)
     if (strncasecmp(command, CLIENT_EXPUNGE, sizeof(CLIENT_EXPUNGE) - 1) == 0)
     {
         return maildir_expunge(session);
+    }
+    if (strncasecmp(command, CLIENT_CREATE, sizeof(CLIENT_CREATE) - 1) == 0)
+    {
+        return maildir_create(session, tok[2]);
     }
 
     return -3;
