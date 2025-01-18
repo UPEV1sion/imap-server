@@ -15,7 +15,7 @@
 // Created by escha on 30.12.2024.
 //
 
-static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER; //TODO cleanup
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
 #define lock_mutex(retval) do{         \
 if (pthread_mutex_lock(&mutex) != 0) { \
@@ -45,21 +45,21 @@ static void iterate_message_set(
 
 static void list_build_attributes_string(char *buffer, const enum TraversalAttributes folder_attr)
 {
-    if (~folder_attr & (T_HAS_CHILDREN | T_HAS_NO_CHILDREN) == 0) // bot bits are active
+    if (~folder_attr & (TRAVERSAL_HAS_CHILDREN | TRAVERSAL_HAS_NO_CHILDREN) == 0) // both bits are active
     {
         *buffer = 0;
     }
-    if (folder_attr & T_HAS_CHILDREN)
+    if (folder_attr & TRAVERSAL_HAS_CHILDREN)
     {
-        snprintf(buffer, BUFFER_SIZE, "%s", L_HAS_CHILDREN_STR);
+        snprintf(buffer, BUFFER_SIZE, "%s", LIST_HAS_CHILDREN_STR);
     }
     else
     {
-        snprintf(buffer, BUFFER_SIZE, "%s", L_HAS_NO_CHILDREN_STR);
+        snprintf(buffer, BUFFER_SIZE, "%s", LIST_HAS_NO_CHILDREN_STR);
     }
 }
 
-static int notify_client(const Session *session, const enum TraversalAttributes folder_attr, const char *path)
+static int list_notify_client(const Session *session, const enum TraversalAttributes folder_attr, const char *path)
 {
     char response_buffer[BUFFER_SIZE];
     char attributes_buffer[BUFFER_SIZE];
@@ -68,15 +68,14 @@ static int notify_client(const Session *session, const enum TraversalAttributes 
     if (!subfolder_name) return -1;
     subfolder_name += sizeof MAILDIR_ROOT - 1;
 
-    snprintf(response_buffer, BUFFER_SIZE, L_RESPONSE_STRING, attributes_buffer, subfolder_name); //TODO more layers?
+    snprintf(response_buffer, BUFFER_SIZE, LIST_RESPONSE_STRING, attributes_buffer, subfolder_name);
     send_response(session, response_buffer);
 
     return 0;
 }
 
-static void rec_traverse_maildir(const Session *session, const char *path)
+static void list_rec_traverse_maildir(const Session *session, const char *path) //TODO max depth
 {
-    //TODO rewrite...
     DIR *dir;
     struct dirent *user_entry;
     if ((dir = opendir(path)) == NULL)
@@ -85,7 +84,7 @@ static void rec_traverse_maildir(const Session *session, const char *path)
         goto END;
     }
 
-    enum TraversalAttributes folder_attr = T_HAS_NO_CHILDREN;
+    enum TraversalAttributes folder_attr = TRAVERSAL_HAS_NO_CHILDREN;
     while ((user_entry = readdir(dir)))
     {
         if (strncmp(user_entry->d_name, ".", 1) == 0 || strncmp(user_entry->d_name, "..", 2) == 0)
@@ -106,12 +105,12 @@ static void rec_traverse_maildir(const Session *session, const char *path)
 
         if (S_ISDIR(file_stat.st_mode))
         {
-            folder_attr = T_HAS_CHILDREN;
-            rec_traverse_maildir(session, full_path);
+            folder_attr = TRAVERSAL_HAS_CHILDREN;
+            list_rec_traverse_maildir(session, full_path);
         }
         SKIP:
     }
-    notify_client(session, folder_attr, path);
+    list_notify_client(session, folder_attr, path);
 
     END:
     if (closedir(dir) < 0)
@@ -121,12 +120,12 @@ static void rec_traverse_maildir(const Session *session, const char *path)
 }
 
 
-static int traverse_maildir(const Session *session, const char *path, const char *pattern)
+static int list_traverse_maildir(const Session *session, const char *path, const char *pattern)
 {
     lock_mutex(-1);
     if (strchr(pattern, '*')) //Recursively match everything
     {
-        rec_traverse_maildir(session, path);
+        list_rec_traverse_maildir(session, path);
     }
     else if (strchr(pattern, '%')) //Stay on the same level
     {
@@ -135,21 +134,6 @@ static int traverse_maildir(const Session *session, const char *path, const char
     unlock_mutex(-2);
 
     return 0;
-}
-
-static enum TraversalAttributes parse_attributes(const char *pattern, const char *attribute)
-{
-    enum TraversalAttributes attr = T_HAS_CHILDREN | T_HAS_NO_CHILDREN;
-    if (attribute != NULL)
-    {
-        if (strncmp(attribute, L_HAS_CHILDREN_STR, sizeof (L_HAS_CHILDREN_STR) - 1) == 0)
-            attr &= ~T_HAS_NO_CHILDREN;
-        else if (strncmp(attribute, L_HAS_NO_CHILDREN_STR, sizeof (L_HAS_NO_CHILDREN_STR) - 1) == 0)
-            attr &= ~T_HAS_CHILDREN;
-    }
-
-
-    return attr;
 }
 
 int maildir_list(const Session *session, const char *reference, const char *pattern)
@@ -162,10 +146,8 @@ int maildir_list(const Session *session, const char *reference, const char *patt
 
     char path[BUFFER_SIZE];
     snprintf(path, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, session->username);
-    // const enum TraversalAttributes attr = parse_attributes(pattern);
-    // printf("%d\n", parse_attributes(pattern, attribute));
 
-    if (traverse_maildir(session, path, pattern) != 0) return -2;
+    if (list_traverse_maildir(session, path, pattern) != 0) return -2;
     if (complete_command(session, "", "LIST") < 0) return -3;
 
     return 0;
@@ -212,7 +194,7 @@ int maildir_create(const Session *session, const char *name)
 
 int maildir_search(const Session *session, const char *params)
 {
-    return NULL;
+    return 0;
 }
 
 static int email_comp(const void *this, const void *that)
@@ -225,7 +207,7 @@ static int email_comp(const void *this, const void *that)
     return 1;
 }
 
-static int retrieve_flags(enum Flags *flags, const char *file_name)
+static int retrieve_flags_from_filename(enum Flags *flags, const char *file_name)
 {
     //TODO lock
     char *flag_start = strstr(file_name, ";");
@@ -300,14 +282,16 @@ static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_
                 goto END;
             }
 
-            if (retrieve_flags(&current_email->flags, user_entry->d_name) != 0)
+            if (retrieve_flags_from_filename(&current_email->flags, user_entry->d_name) != 0)
             {
+                fprintf(stderr, "Couldn't retrieve flags from %s", user_entry->d_name);
                 retval = -3;
                 goto END;
             }
 
             if (retrieve_dir(current_email->dir, current_mailbox) != 0)
             {
+                fprintf(stderr, "Couldn't retrieve dir from %s", current_mailbox);
                 retval = -4;
                 goto END;
             }
@@ -450,28 +434,28 @@ static size_t parse_message_set(uint32_t (*message_nums)[MAX_EMAILS_PER_DIR], ch
     return parse_message_set_normal(message_nums, message_set);
 }
 
-static int add_bit_flags(Email *email, void *arg)
+static int store_add_bit_flags(Email *email, void *arg)
 {
     const enum Flags flags = *(enum Flags *) arg;
     email->flags |= flags;
     return 0;
 }
 
-static int remove_bit_flags(Email *email, void *arg)
+static int store_remove_bit_flags(Email *email, void *arg)
 {
     const enum Flags flags = *(enum Flags *) arg;
     email->flags &= ~flags;
     return 0;
 }
 
-static int replace_bit_flags(Email *email, void *arg)
+static int store_replace_bit_flags(Email *email, void *arg)
 {
     const enum Flags flags = *(enum Flags *) arg;
     email->flags           = flags;
     return 0;
 }
 
-static void parse_user_flags(enum Flags *flag_buffer, const char *flag_string)
+static void store_parse_user_flags(enum Flags *flag_buffer, const char *flag_string)
 {
     for (int i = 0; i < sizeof STORE_FLAGS / sizeof STORE_FLAGS[0]; ++i)
     {
@@ -484,10 +468,10 @@ static void parse_user_flags(enum Flags *flag_buffer, const char *flag_string)
     }
 }
 
-static int set_mail_directory(Email *email, void *arg)
+static int store_set_mail_directory(Email *email, void *arg)
 {
     (void) arg;
-    if (email->flags & F_SEEN) // Seen/replied messages reside in cur  // TODO: Replied without seen error checking
+    if (email->flags & FLAG_SEEN) // Seen/replied messages reside in cur  // TODO: Replied without seen error checking
     {
         memcpy(email->dir, "cur", 3);
     }
@@ -499,24 +483,24 @@ static int set_mail_directory(Email *email, void *arg)
     return 0;
 }
 
-static void handle_flag_input(const char *flag_action, EmailContext *email_context, const char *flag_string)
+static void store_handle_flag_input(const char *flag_action, EmailContext *email_context, const char *flag_string)
 {
     enum Flags user_flags = 0;
-    parse_user_flags(&user_flags, flag_string);
+    store_parse_user_flags(&user_flags, flag_string);
 
     if (strncmp(flag_action, STORE_ADD_FLAGS, sizeof(STORE_ADD_FLAGS) - 1) == 0)
     {
-        iterate_message_set(email_context, add_bit_flags, &user_flags);
+        iterate_message_set(email_context, store_add_bit_flags, &user_flags);
     }
     else if (strncmp(flag_action, STORE_REMOVE_FLAGS, sizeof(STORE_REMOVE_FLAGS) - 1) == 0)
     {
-        iterate_message_set(email_context, remove_bit_flags, &user_flags);
+        iterate_message_set(email_context, store_remove_bit_flags, &user_flags);
     }
     else if (strncmp(flag_action, STORE_REPLACE_FLAGS, sizeof(STORE_REPLACE_FLAGS) - 1) == 0)
     {
-        iterate_message_set(email_context, replace_bit_flags, &user_flags);
+        iterate_message_set(email_context, store_replace_bit_flags, &user_flags);
     }
-    iterate_message_set(email_context, set_mail_directory, NULL);
+    iterate_message_set(email_context, store_set_mail_directory, NULL);
 }
 
 static int build_mail_context(EmailContext *context, char *message_set, const char *path)
@@ -555,7 +539,7 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
      // sort by timestamp (last edited)
     memcpy(&new_context, &old_context, sizeof(EmailContext));
 
-    handle_flag_input(flag_action, &new_context, flags);
+    store_handle_flag_input(flag_action, &new_context, flags);
     retval = transfer_email_context(&old_context, &new_context, session->username);
 
     if (complete_command(session, "", "STORE") < 0) retval = -3;
@@ -567,7 +551,7 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
     return retval;
 }
 
-static int expunge_folder(const char *path)
+static int expunge_expunge_folder(const char *path)
 {
     int retval = 0;
     DIR *dir;
@@ -588,14 +572,19 @@ static int expunge_folder(const char *path)
         snprintf(full_path, BUFFER_SIZE, "%s/%s", path, user_entry->d_name);
 
         enum Flags flags = 0;
-        retrieve_flags(&flags, user_entry->d_name);
+        if (retrieve_flags_from_filename(&flags, user_entry->d_name) < 0)
+        {
+            fprintf(stderr, "Couldn't retrieve flags from %s", user_entry->d_name);
+            retval = -2;
+            goto END;
+        }
 
-        if (flags & F_DELETE)
+        if (flags & FLAG_DELETE)
         {
             if (remove(full_path) != 0)
             {
                 fprintf(stderr, "Couldn't remove file: %s", full_path);
-                retval = -2;
+                retval = -3;
                 goto END;
             }
         }
@@ -620,7 +609,7 @@ int maildir_expunge(const Session *session)
     {
         char buffer[BUFFER_SIZE];
         snprintf(buffer, BUFFER_SIZE, "%s/%s", session->current_path, MAILDIR_FOLDERS[i]);
-        if (expunge_folder(buffer) < 0)
+        if (expunge_expunge_folder(buffer) < 0)
         {
             retval = -2;
             goto END;
@@ -645,7 +634,7 @@ int maildir_select(const Session *session, const char *dir)
     return 0;
 }
 
-static void FETCH_BODY_construct_flag_str(char *buffer, const enum Flags flags)
+static void fetch_body_construct_flag_response(char *buffer, const enum Flags flags)
 {
     size_t offset = 0;
     for (int i = 0; i < sizeof STORE_FLAGS / sizeof STORE_FLAGS[0]; ++i)
@@ -663,44 +652,45 @@ static void FETCH_BODY_construct_flag_str(char *buffer, const enum Flags flags)
     buffer[offset - 1] = 0;
 }
 
-int FETCH_BODY_handle_FLAGS(const Session *session, const char *flag, const EmailContext *context)
-{
-
-}
-
-int FETCH_BODY_handle_HEADER(const Session *session, const char *header, const EmailContext *context)
+int fetch_body_handle_flags(const Session *session, const char *flag, const EmailContext *context)
 {
 
     return 0;
 }
 
-int FETCH_BODY_handle_header_FIELDS(const Session *session, const char *header_field, const EmailContext *context)
-{
-    return 0;
-}
-
-int FETCH_BODY_handle_HEADER_FIELDS_NOT(const Session *session, const char *neg_header_field, const EmailContext *context)
-{
-    return 0;
-}
-
-int FETCH_BODY_TEXT(const Session *session, const char *text, const EmailContext *context)
-{
-    return 0;
-}
-
-int FETCH_BODY_MIME(const Session *session, const char *mime, const EmailContext *context)
-{
-    return 0;
-}
-
-int FETCH_handle_ALL(const Session *session, const char *all, const EmailContext *context)
+int fetch_body_handle_header(const Session *session, const char *header, const EmailContext *context)
 {
 
     return 0;
 }
 
-int FETCH_handle_BODY(const Session *session, const char *args, const EmailContext *context)
+int fetch_body_handle_header_fields(const Session *session, const char *header_field, const EmailContext *context)
+{
+    return 0;
+}
+
+int fetch_body_handle_header_fields_not(const Session *session, const char *neg_header_field, const EmailContext *context)
+{
+    return 0;
+}
+
+int fetch_body_text(const Session *session, const char *text, const EmailContext *context)
+{
+    return 0;
+}
+
+int fetch_body_mime(const Session *session, const char *mime, const EmailContext *context)
+{
+    return 0;
+}
+
+int fetch_handle_all(const Session *session, const char *all, const EmailContext *context)
+{
+
+    return 0;
+}
+
+int fetch_handle_body(const Session *session, const char *args, const EmailContext *context)
 {
     regex_t regex;
 
@@ -728,13 +718,13 @@ int FETCH_handle_BODY(const Session *session, const char *args, const EmailConte
     return 0;
 }
 
-int FETCH_handle_ENVELOPE(const Session *session, const char *envelope, const EmailContext *context)
+int fetch_handle_envelope(const Session *session, const char *envelope, const EmailContext *context)
 {
 
     return 0;
 }
 
-int FETCH_handle_FLAGS(const Session *session, const char *flags, const EmailContext *context)
+int fetch_handle_flags(const Session *session, const char *flags, const EmailContext *context)
 {
     (void) flags;
     int retval = 0;
@@ -744,7 +734,7 @@ int FETCH_handle_FLAGS(const Session *session, const char *flags, const EmailCon
         const Email *current_email = context->emails + email_index;
         char response_buffer[BUFFER_SIZE];
         char flag_buffer[BUFFER_SIZE];
-        FETCH_BODY_construct_flag_str(flag_buffer, current_email->flags);
+        fetch_body_construct_flag_response(flag_buffer, current_email->flags);
         snprintf(response_buffer, BUFFER_SIZE, "* %d FETCH (FLAGS (%s))", i, flag_buffer);
         retval |= send_response(session, response_buffer);
     }
@@ -752,7 +742,7 @@ int FETCH_handle_FLAGS(const Session *session, const char *flags, const EmailCon
     return retval;
 }
 
-int FETCH_handle_UID(const Session *session, const char *uid, const EmailContext *context)
+int fetch_handle_uid(const Session *session, const char *uid, const EmailContext *context)
 {
     (void)uid;
     int retval = 0;
@@ -761,7 +751,7 @@ int FETCH_handle_UID(const Session *session, const char *uid, const EmailContext
         const uint32_t email_index = context->message_nums[i] - 1;
         const Email *current_email = context->emails + email_index;
         char buffer[BUFFER_SIZE];
-        snprintf(buffer, BUFFER_SIZE, "* %u FETCH %s",email_index + 1, current_email->id);
+        snprintf(buffer, BUFFER_SIZE, "* %u FETCH %s", email_index + 1, current_email->id);
         retval |= send_response(session, buffer);
     }
 
@@ -769,7 +759,7 @@ int FETCH_handle_UID(const Session *session, const char *uid, const EmailContext
 }
 
 
-static int select_fetch_mode(const Session *session, const EmailContext *context, const char *data_item)
+static int fetch_select_fetch_mode(const Session *session, const EmailContext *context, const char *data_item)
 {
     regex_t regex;
 
@@ -808,7 +798,7 @@ int maildir_fetch(const Session *session, char *message_set, const char *data_it
         goto END;
     }
 
-    if (select_fetch_mode(session, &context, data_item) < 0 )
+    if (fetch_select_fetch_mode(session, &context, data_item) < 0 )
     {
         retval = -3;
         goto END;

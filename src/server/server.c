@@ -82,74 +82,6 @@ int send_response(const Session *session, const char *response)
     return 0;
 }
 
-//
-// static int handle_auth_login(const int sock, const char *username)
-// {
-//     if (send_response(sock, SERVER_USERNAME) < 0)
-//     {
-//         return -1;___S;
-//     }
-//     char buffer[BUFFER_SIZE];
-//     if (recv(sock, buffer, sizeof(buffer), 0) < 0)
-//     {
-//         perror("recv");
-//         return -2;____;
-//     }
-//
-//     char *term = strstr(buffer, "\r\n");
-//     if (term == NULL)
-//     {
-//         return -3;D___;
-//     }
-//     *term = 0;
-//
-//     char decoded_mail[BUFFER_SIZE];
-//     int mail_len;
-//     if ((mail_len = EVP_DecodeBlock(decoded_mail, buffer, (int) strlen(buffer))) < 0) //TODO OK?
-//     {
-//         fprintf(stderr, "Base64 decode failed!");
-//         return -4;
-//     }
-//     decoded_mail[mail_len] = 0;
-//     puts(decoded_mail);
-//
-//     //TODO validate
-//     if (send_response(sock, SERVER_PASSWORD) < 0)
-//     {
-//         return -5;
-//     }
-//     if (recv(sock, buffer, sizeof(buffer), 0) < 0)
-//     {
-//         perror("recv");
-//         return -6;
-//     }
-//     term = strstr(buffer, "\r\n");
-//     if (term == NULL)
-//     {
-//         return -7;
-//     }
-//     *term = 0;
-//
-//     char decoded_pass[BUFFER_SIZE];
-//     int pass_len;
-//     if ((pass_len = EVP_DecodeBlock(decoded_pass, buffer, (int) strlen(buffer))) < 0)
-//     {
-//         fprintf(stderr, "Base64 decode failed!");
-//         return -4;
-//     }
-//     decoded_pass[pass_len] = 0;
-//     puts(decoded_pass);
-//
-//     //TODO
-//
-//
-//     char response[BUFFER_SIZE];
-//     snprintf(response, BUFFER_SIZE, SERVER_LOGIN_OK, username, SERVER_CAPABILITIES);
-//     // if (send_response(sock, response))
-//
-//     return 0;
-// }
-
 int complete_command(const Session *session, const char *opt_args, const char *command)
 {
     char buffer[BUFFER_SIZE];
@@ -218,7 +150,7 @@ static int handle_input(char *input, Session *session)
     if (!session->logged_in)
     {
         return 1;
-        // retval = 1; //TODO respose
+        // retval = 1; //TODO error respose
     }
     if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
     {
@@ -265,9 +197,8 @@ static void* handle_client(void *arg)
     if (send_greet(&session) < 0)
     {
         fprintf(stderr, "Failed to send greet");
-        close(session.sock);
+        close(session.sock);         //TODO ?
         return NULL;
-        //TODO
     } //TODO handle unauthorized/authorized separately
 
     for (;;)
