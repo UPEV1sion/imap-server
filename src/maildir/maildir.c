@@ -98,7 +98,7 @@ static void list_rec_traverse_maildir(const Session *session, const char *path) 
         char full_path[BUFFER_SIZE];
         snprintf(full_path, BUFFER_SIZE, "%s/%s", path, user_entry->d_name);
         struct stat file_stat;
-        if (stat(full_path, &file_stat) == -1)
+        if (stat(full_path, &file_stat) == -1) //get file attributes
         {
             perror("stat");
             continue;
@@ -126,7 +126,7 @@ END:
 static int list_traverse_maildir(const Session *session, const char *path, const char *pattern)
 {
     lock_mutex(-1);
-    if (strchr(pattern, '*')) //Recursively match everything
+    if (strchr(pattern, '*')) //Recursively matches everything
     {
         list_rec_traverse_maildir(session, path);
     }
@@ -185,7 +185,7 @@ int maildir_create(const Session *session, const char *name)
     ret |= mkdir(user_maildir, 0700);
     ret |= mkdir(cur_buf, 0700);
     ret |= mkdir(new_buf, 0700);
-    ret |= mkdir(tmp_buf, 0700);
+    ret |= mkdir(tmp_buf, 0700); // track if any of the mkdir calls fail
 
     if (complete_command(session, "", "CREATE") < 0) ret = -3;
 
@@ -233,7 +233,7 @@ static int retrieve_flags_from_filename(enum Flags *flags, const char *file_name
 static int retrieve_email_id(char *id, const char *file_name)
 {
     id[MAX_FILE_NAME - 1] = 0;
-    char *after_id        = memccpy(id, file_name, ';', MAX_FILE_NAME - 2);
+    char *after_id        = memccpy(id, file_name, ';', MAX_FILE_NAME - 2); //stops to copy as soons as ';' is found
     if (after_id == NULL) return -1;
     after_id[-1] = 0;
 
@@ -317,7 +317,7 @@ END:
 static int retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
 {
     int mail_count = 0; //TODO should be a size_t or ssize_t
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 2; ++i) // cur or tmp
     {
         char current_mailbox[BUFFER_SIZE];
         snprintf(current_mailbox, BUFFER_SIZE, "%s/%s", path, MAILDIR_FOLDERS[i]);
