@@ -50,6 +50,7 @@ enum
     QUEUE_SIZE = 5,
 };
 
+
 static int send_greet(const Session *session)
 {
     char buffer[BUFFER_SIZE];
@@ -232,6 +233,7 @@ static void init_session(Session *session)
     session->timestamp = time(NULL);
 }
 
+
 static void* accept_incoming(void *arg)
 {
     //TODO thread pool (no prio)
@@ -266,6 +268,7 @@ static void* accept_incoming(void *arg)
 
     return NULL;
 }
+
 
 static void init_server(const ServerConfig config)
 {
