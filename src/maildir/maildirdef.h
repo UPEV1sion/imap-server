@@ -132,4 +132,4 @@ const static struct FetchMode FETCH_DATA_ITEMS[] =
     {"UID", fetch_handle_uid}
 };
 
-#define REGEX_USER_FLAGS "[\\w-]+"
+#define FETCH_BODY_REGEX_MIME_PART "boundary=\"([^\"]+)\""

@@ -716,8 +716,8 @@ int maildir_select(Session *session, const char *dir)
     char flags_response_buffer[BUFFER_SIZE];
     email_bitflags_to_string(flags_response_buffer, flags);
 
-    char response_buffer[BUFFER_SIZE];
-    snprintf(response_buffer, BUFFER_SIZE, SELECT_RESPONSE_STRING,
+    char response_buffer[BUFFER_SIZE * 2];
+    snprintf(response_buffer, BUFFER_SIZE * 2, SELECT_RESPONSE_STRING,
              context.message_count,
              unseen_count,
              flags_response_buffer);
@@ -779,46 +779,6 @@ static int fetch_parse_user_args(char *args, char *tok_buffer[MAX_TOK])
     }
     return 0;
 }
-//
-// static int fetch_get_headers_from_string(char *email_header, const char *header_query, char *buffer,
-//                                          const size_t buffer_size,
-//                                          size_t *header_lens)
-// {
-//     char header_query_copy[BUFFER_SIZE];
-//     strncpy(header_query_copy, header_query, BUFFER_SIZE);
-//     char *user_arg_tok[MAX_TOK] = {NULL};
-//     fetch_parse_user_args(header_query_copy, user_arg_tok);
-//
-//     size_t offset = 0;
-//
-//     char *save_ptr;
-//     const char *header_line = strtok_r(email_header, "\r\n", &save_ptr);
-//     while (header_line)
-//     {
-//         if (*header_line == '\t') goto SKIP; //Belongs to a Header; Is NOT an independent header
-//
-//         char current_header_name[BUFFER_SIZE];
-//         char *header_name_end = memccpy(current_header_name, header_line, ':', BUFFER_SIZE);
-//         if (header_name_end == NULL) return -1;
-//         header_name_end[-1] = 0;
-//
-//         for (int token_index = 0; token_index < MAX_TOK && user_arg_tok[token_index]; ++token_index)
-//         //TODO this has O^2 which is horrible -> Hash Map maybe
-//         {
-//             if (strncmp(current_header_name, user_arg_tok[token_index], BUFFER_SIZE) == 0)
-//             {
-//                 offset += snprintf(buffer + offset, buffer_size - offset, "%s\r\n", header_line);
-//             }
-//         }
-//
-//     SKIP:
-//         header_line = strtok_r(NULL, "\r\n", &save_ptr);
-//     }
-//
-//     *header_lens = offset;
-//
-//     return 0;
-// }
 
 static int fetch_process_email_headers( // :)
     char *header_content,
@@ -848,6 +808,7 @@ static int fetch_process_email_headers( // :)
         bool found_header = false;
         for (int token_index = 0; token_index < MAX_TOK && user_arg_tok[token_index]; ++token_index)
         {
+            //         //TODO this has O^2 which is horrible -> Hash Map maybe
             if (strncmp(current_header_name, user_arg_tok[token_index], BUFFER_SIZE) == 0)
             {
                 found_header = true;
@@ -942,58 +903,105 @@ int fetch_body_text(const Session *session, Email *email, const size_t email_ind
     return 0;
 }
 
+static int fetch_body_mime_retrieve_boundary(const char *email_content, char *buffer, const size_t buffer_size)
+{
+    // regex_t regex;
+    // regmatch_t matches[2];
+    //
+    // if (regcomp(&regex, FETCH_BODY_REGEX_MIME_PART, REG_EXTENDED))
+    // {
+    //     fprintf(stderr, "Couldn't compile regex");
+    //     return -1;
+    // }
+    // if (regexec(&regex, email_content, 2, matches, 0) == 0)
+    // {
+    //     if (matches[1].rm_so >= 0)
+    //     {
+    //         const regoff_t boundary_size = matches[1].rm_eo - matches[1].rm_so;
+    //         if (boundary_size >= buffer_size) return -2;
+    //         strncpy(buffer, email_content + matches[1].rm_so, boundary_size);
+    //         buffer[boundary_size] = 0;
+    //     }
+    //     else
+    //     {
+    //         return -3;
+    //     }
+    // }
+
+    const char *boundary_start = strstr(email_content, "boundary=\"");
+    if (!boundary_start) return -1;
+
+    char format[64];
+    snprintf(format, 64, "boundary=\"%%%zu[^\"]\"", buffer_size - 1);
+    if (sscanf(boundary_start, format, buffer) == 0) return -2;
+
+    return 0;
+}
+
+// Somehow strtok_r fails with this task. So REGEX it is
+static int fetch_body_mime_retrieve_mime_part(const char *email_content, size_t mime_part, char *buffer, const size_t buffer_size)
+{
+    char boundary[BUFFER_SIZE + 2] = "--"; //I think those are always leading...
+    if (fetch_body_mime_retrieve_boundary(email_content, boundary + 2, BUFFER_SIZE) < 0) return -1;
+
+    //FIXME...
+    char pattern[BUFFER_SIZE * 3];
+    snprintf(pattern, BUFFER_SIZE * 3, "%s([\\s\\S]+?)%s", boundary, boundary);
+
+    regex_t regex;
+    regmatch_t matches[2];
+    if (regcomp(&regex, pattern, REG_EXTENDED))
+    {
+        fprintf(stderr, "Couldn't compile regex");
+        return -2;
+    }
+
+    while (regexec(&regex, email_content, 2, matches, 0) == 0)
+    {
+        if (matches[1].rm_so >= 1)
+        {
+            const regoff_t mime_len = matches[1].rm_eo - matches[1].rm_so;
+            if (mime_len >= buffer_size) continue;
+            strncpy(buffer, email_content + matches[1].rm_so, mime_len);
+            buffer[mime_len] = 0;
+        }
+
+        if (mime_part <= 1) break;
+        mime_part--;
+    }
+
+
+    return 0;
+}
+
 int fetch_body_mime(const Session *session, Email *email, const size_t email_index, void *arg)
 {
-    char filepath[BUFFER_SIZE]; //TODO mime parts altering ? & refactor
+    char filepath[BUFFER_SIZE];
     if (construct_mail_path(filepath, BUFFER_SIZE, email, session->username) < 0) return -1;
 
     char *email_content;
     if ((email_content = read_whole_file(filepath)) == NULL) return -2;
 
-    char *working_copy = strdup(email_content);
-    char *end_header   = strstr(working_copy, "\r\n\r\n");
-    if (!end_header) return -3;
-    end_header += 2;
-    *end_header = 0;
+    char mime_part_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
 
-    size_t header_len = 0;
-    char content_type_buffer[BUFFER_SIZE];
-    if (fetch_process_email_headers(
-        working_copy,
-        "Content-Type",
-        false,
-        content_type_buffer,
-        BUFFER_SIZE,
-        &header_len) < 0)
-        return -4;
+    // const size_t mime_part = *(size_t *) arg;
+    ssize_t mime_part;
+    if ((mime_part = parse_unsigned_number(arg, SIZE_MAX)) < 0) return -3;
+    if (fetch_body_mime_retrieve_mime_part(email_content, (size_t) mime_part, mime_part_buffer, MAX_EMAIL_CONTENT_LEN) < 0) return -4;
 
-    char boundary[BUFFER_SIZE];
-    char *boundary_start = strstr(content_type_buffer, "boundary=\"");
-    if (!boundary_start) return -4;
-    boundary_start += sizeof "boundary=\"" - 1;
-    char *boundary_end = strrchr(boundary_start, '"');
-    if (!boundary_end) return -5;
-    const ptrdiff_t boundary_len = boundary_end - boundary_start;
-    if (boundary_len >= BUFFER_SIZE) return -6;
-    strncpy(boundary, boundary_start, boundary_len);
-    boundary[boundary_len] = 0;
 
-    uint8_t user_query_mime_section;
-    if ((user_query_mime_section = parse_unsigned_number(arg, UINT8_MAX)) < 0) return -7;
+    char response_buffer[MAX_EMAIL_CONTENT_LEN * 2];
+    snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_RESPONSE_STRING,
+        email_index + 1,
+        (char *) arg,
+        strlen(mime_part_buffer),
+        mime_part_buffer);
 
-    char *save_ptr;
-    const char *mime_section = strtok_r(email_content, boundary, &save_ptr);
-    for (uint8_t i = 0; i < user_query_mime_section && mime_section; ++i)
-    {
-        mime_section = strtok_r(NULL, boundary, &save_ptr);
-    }
+    if (send_response(session, response_buffer) < 0) return -4;
 
-    size_t section_len;
-    sscanf(mime_section, "Content-Length: %zu", &section_len);  //TODO make this safe...
-    printf("%zu\n", section_len);
 
-    free(working_copy);
     free(email_content);
+
 
     return 0;
 }
