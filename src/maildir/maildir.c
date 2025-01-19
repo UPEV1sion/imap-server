@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <pthread.h>
 #include <regex.h>
+#define _GNU_SOURCE
+#include <search.h>
 
 #include "maildir.h"
 #include "maildirdef.h"
@@ -676,58 +678,6 @@ static int iterate_lines(char *input, int (*function)(void *input), void *functi
     return 0;
 }
 
-static int fetch_body_header_from_email(const Session *session, Email *email, const size_t email_index, void *arg)
-{
-    char user_header_fields_copy[BUFFER_SIZE]; // I SINCERELY HATE THIS!
-    strncpy(user_header_fields_copy, arg, BUFFER_SIZE);
-    user_header_fields_copy[BUFFER_SIZE - 1] = 0;
-
-    char *user_headers_tokens[MAX_TOK] = {NULL};
-    // if (parse_user_headers(user_headers_tokens, user_header_fields_copy) < 0) return -1;
-
-    size_t offset = 0;
-    char response_headers[MAX_EMAIL_CONTENT_LEN];
-
-    char *header_content;
-    size_t header_len = 0;
-    if ((header_content = read_email_header(&header_len, email, session->username)) == NULL) return -2;
-
-
-    char *save_ptr;
-    const char *header_line = strtok_r(header_content, "\r\n", &save_ptr);
-    while (header_line)
-    {
-        char current_header_name[BUFFER_SIZE];
-        char *header_name_end = memccpy(current_header_name, header_line, ':', BUFFER_SIZE);
-        if (header_name_end == NULL) return -1;
-        header_name_end[-1] = 0;
-
-        for (int token_index = 0; token_index < MAX_TOK && user_headers_tokens[token_index]; ++token_index)
-        //TODO this has O^2 which is horrible -> Hash Map maybe
-        {
-            if (strncmp(current_header_name, user_headers_tokens[token_index], BUFFER_SIZE) == 0)
-            {
-                offset += snprintf(response_headers + offset, BUFFER_SIZE - offset, "%s\r\n", header_line);
-            }
-        }
-
-        header_line = strtok_r(NULL, "\r\n", &save_ptr);
-    }
-
-    char response[MAX_EMAIL_CONTENT_LEN * 2];
-    snprintf(response, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_RESPONSE_STRING,
-             email_index,
-             "HEADER.FIELDS ",
-             (char *) arg,
-             offset,
-             response_headers);
-
-    send_response(session, response);
-
-    free(header_content);
-    return 0;
-}
-
 int fetch_body_handle_header(const Session *session, Email *email, const size_t email_index, void *arg)
 {
     char *email_content;
@@ -751,11 +701,95 @@ int fetch_body_handle_header(const Session *session, Email *email, const size_t 
 
 int fetch_body_handle_header_fields(const Session *session, Email *email, const size_t email_index, void *arg)
 {
+    char **user_header_field_tokens = arg;
+
+    size_t offset = 0;
+    char response_headers[MAX_EMAIL_CONTENT_LEN];
+
+    char *header_content;
+    size_t header_len = 0;
+    if ((header_content = read_email_header(&header_len, email, session->username)) == NULL) return -2;
+
+
+    char *save_ptr;
+    const char *header_line = strtok_r(header_content, "\r\n", &save_ptr);
+    while (header_line)
+    {
+        char current_header_name[BUFFER_SIZE];
+        char *header_name_end = memccpy(current_header_name, header_line, ':', BUFFER_SIZE);
+        if (header_name_end == NULL) return -1;
+        header_name_end[-1] = 0;
+
+        for (int token_index = 0; token_index < MAX_TOK && user_header_field_tokens[token_index]; ++token_index)
+            //TODO this has O^2 which is horrible -> Hash Map maybe
+        {
+            if (strncmp(current_header_name, user_header_field_tokens[token_index], BUFFER_SIZE) == 0)
+            {
+                offset += snprintf(response_headers + offset, BUFFER_SIZE - offset, "%s\r\n", header_line);
+            }
+        }
+
+        header_line = strtok_r(NULL, "\r\n", &save_ptr);
+    }
+
+    char response[MAX_EMAIL_CONTENT_LEN * 2];
+    snprintf(response, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_RESPONSE_STRING,
+             email_index,
+             "HEADER.FIELDS ",
+             (char *) arg,
+             offset,
+             response_headers);
+
+    send_response(session, response);
+
+    free(header_content);
     return 0;
 }
 
 int fetch_body_handle_header_fields_not(const Session *session, Email *email, const size_t email_index, void *arg)
 {
+    char **user_header_field_tokens = arg; // I HATE THIS :)
+
+    size_t offset = 0;
+    char response_headers[MAX_EMAIL_CONTENT_LEN];
+
+    char *header_content;
+    size_t header_len = 0;
+    if ((header_content = read_email_header(&header_len, email, session->username)) == NULL) return -2;
+
+
+    char *save_ptr;
+    const char *header_line = strtok_r(header_content, "\r\n", &save_ptr);
+    while (header_line)
+    {
+        char current_header_name[BUFFER_SIZE];
+        char *header_name_end = memccpy(current_header_name, header_line, ':', BUFFER_SIZE);
+        if (header_name_end == NULL) return -1;
+        header_name_end[-1] = 0;
+
+        for (int token_index = 0; token_index < MAX_TOK && user_header_field_tokens[token_index]; ++token_index)
+            //TODO this has O^2 which is horrible -> Hash Map maybe
+        {
+            if (strncmp(current_header_name, user_header_field_tokens[token_index], BUFFER_SIZE) != 0)
+            {
+                offset += snprintf(response_headers + offset, BUFFER_SIZE - offset, "%s\r\n", header_line);
+            }
+        }
+
+        header_line = strtok_r(NULL, "\r\n", &save_ptr);
+    }
+
+    char response[MAX_EMAIL_CONTENT_LEN * 2];
+    snprintf(response, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_RESPONSE_STRING,
+             email_index,
+             "HEADER.FIELDS ",
+             (char *) arg,
+             offset,
+             response_headers);
+
+    send_response(session, response);
+
+    free(header_content);
     return 0;
 }
 
@@ -849,7 +883,6 @@ static int fetch_select_fetch_mode(const Session *session, EmailContext *context
             return -1;
         }
         const char *cursor = data_item;
-        size_t counter     = 0;
         while (regexec(&regex, cursor, 2, matches, 0) == 0)
         {
             char *user_arg_tok[MAX_TOK] = {NULL}; //capture the arg in ()
@@ -863,9 +896,6 @@ static int fetch_select_fetch_mode(const Session *session, EmailContext *context
             }
 
             iterate_message_set(session, context, FETCH_DATA_ITEMS[i].callback, user_arg_tok);
-            if (counter >= MAX_TOK) break;
-            cursor += matches[0].rm_eo + 1;
-            counter++;
         }
     }
 
