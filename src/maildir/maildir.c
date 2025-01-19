@@ -6,8 +6,6 @@
 #include <stddef.h>
 #include <pthread.h>
 #include <regex.h>
-#define _GNU_SOURCE
-#include <search.h>
 
 #include "maildir.h"
 #include "maildirdef.h"
@@ -113,8 +111,7 @@ static void list_rec_traverse_maildir(const Session *session, const char *path) 
         }
 
     SKIP:
-    ; //mandatory
-
+        ; //mandatory
     }
     list_notify_client(session, folder_attr, path);
 
@@ -220,7 +217,7 @@ static int retrieve_flags_from_filename(enum Flags *flags, const char *file_name
     if (!flag_start) return -1;
     flag_start++;
 
-    for (int i = 0; i < sizeof STORE_FLAGS / sizeof STORE_FLAGS[0]; ++i)
+    for (int i = 0; i < FLAG_COUNT; ++i)
     {
         const enum Flags flag = (1 << i);
         if (*flag_start == STORE_FLAGS[flag].short_flag)
@@ -347,11 +344,11 @@ static void construct_flag_str(const Email *email, char *buffer)
     }
 }
 
-static int construct_mail_path(char *buffer, const Email *email, const char *username)
+static int construct_mail_path(char *buffer, const size_t buffer_size, const Email *email, const char *username)
 {
     char flag_buffer[FLAG_COUNT + 1] = {0};
     construct_flag_str(email, flag_buffer);
-    return snprintf(buffer, BUFFER_SIZE, FORMAT_STR_MAILDIR,
+    return snprintf(buffer, buffer_size, FORMAT_STR_MAILDIR,
                     FILE_PATH_MAILDIR,
                     username,
                     email->dir,
@@ -371,8 +368,8 @@ static int transfer_email_context(EmailContext *old_context, EmailContext *new_c
 
         char old_path[BUFFER_SIZE] = {0};
         char new_path[BUFFER_SIZE] = {0};
-        if (construct_mail_path(old_path, old_email, username) < 0) return -1;
-        if (construct_mail_path(new_path, new_email, username) < 0) return -1;
+        if (construct_mail_path(old_path, BUFFER_SIZE, old_email, username) < 0) return -1;
+        if (construct_mail_path(new_path, BUFFER_SIZE, new_email, username) < 0) return -1;
 
         rename(old_path, new_path);
     }
@@ -388,7 +385,7 @@ static size_t parse_message_set_normal(size_t (*message_nums_ptr)[MAX_EMAILS_PER
     size_t num_messages = 0;
     for (; num_messages < MAX_EMAILS_PER_DIR && tok; ++num_messages)
     {
-        message_nums[num_messages] = (size_t) parse_signed_number(tok, MAX_EMAILS_PER_DIR);
+        message_nums[num_messages] = (size_t) parse_unsigned_number(tok, MAX_EMAILS_PER_DIR);
         tok                        = strtok_r(NULL, ",", &save_ptr);
     }
 
@@ -416,8 +413,8 @@ static size_t parse_message_set_slice(size_t (*message_nums_ptr)[MAX_EMAILS_PER_
     *slice                    = 0;
     const char *start_num_str = message_set;
     const char *stop_num_str  = slice + 1;
-    const size_t start_num    = (size_t) parse_signed_number(start_num_str, MAX_EMAILS_PER_DIR);
-    const size_t stop_num     = (size_t) parse_signed_number(stop_num_str, MAX_EMAILS_PER_DIR);
+    const size_t start_num    = (size_t) parse_unsigned_number(start_num_str, MAX_EMAILS_PER_DIR);
+    const size_t stop_num     = (size_t) parse_unsigned_number(stop_num_str, MAX_EMAILS_PER_DIR);
     size_t message_count      = 0;
     for (; message_count <= stop_num - start_num; ++message_count)
     {
@@ -471,7 +468,7 @@ static int store_replace_bit_flags(const Session *session, Email *email, const s
 
 static void store_parse_user_flags(enum Flags *flag_buffer, const char *flag_string)
 {
-    for (int i = 0; i < sizeof STORE_FLAGS / sizeof STORE_FLAGS[0]; ++i)
+    for (int i = 0; i < FLAG_COUNT; ++i)
     {
         const enum Flags flag = (1 << i);
         if (strstr(flag_string, STORE_FLAGS[flag].long_flag))
@@ -639,20 +636,102 @@ END:
     return retval;
 }
 
-//
-// static char* translate_dir(const char *dir)
-// {
-// }
-
-int maildir_select(const Session *session, const char *dir)
+static int maildir_select_select_inbox(Session *session, const char *dir)
 {
+    if (strncmp(STANDARD_INBOX, dir, sizeof(STANDARD_INBOX) - 1) != 0) return -1;
+
+    session->selected_state = true;
+
+    char *subfolder_start = strchr(dir, '/');
+    if (!subfolder_start)
+    {
+        snprintf(session->current_path, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, session->username);
+    }
+    else
+    {
+        snprintf(session->current_path, BUFFER_SIZE, "%s/%s/Maildir%s", FILE_PATH_MAILDIR, session->username,
+                 subfolder_start);
+    }
+
     return 0;
 }
 
-static char* read_email_header(size_t *header_len, const Email *email, const char *username)
+static int maildir_select_count_unseen_emails(const Session *session, Email *email, size_t mail_index, void *arg)
+{
+    (void) session;
+    (void) email;
+    (void) mail_index;
+
+    size_t *unseen_count = arg;
+
+    if ((email->flags & FLAG_SEEN) == 0) (*unseen_count)++;
+
+    return 0;
+}
+
+static int maildir_select_get_flags_from_mail_inbox(const Session *session, Email *email, size_t mail_index, void *arg)
+{
+    (void) session;
+    (void) email;
+    (void) mail_index;
+
+    enum Flags *flags = arg;
+
+    *flags |= email->flags;
+
+    return 0;
+}
+
+static void email_bitflags_to_string(char *buffer, const enum Flags flags)
+{
+    size_t offset = 0;
+    for (int i = 0; i < FLAG_COUNT; ++i)
+    {
+        const enum Flags current_flag = (1 << i);
+        if (flags & current_flag)
+        {
+            offset += snprintf(
+                buffer + offset,
+                BUFFER_SIZE - offset,
+                "%s ",
+                STORE_FLAGS[current_flag].long_flag);
+        }
+    }
+    buffer[offset - 1] = 0;
+}
+
+int maildir_select(Session *session, const char *dir)
+{
+    if (maildir_select_select_inbox(session, dir) < 0) return -1;
+
+    EmailContext context;
+    if (build_mail_context(&context, "*", session->current_path) < 0) return -2;
+
+    size_t unseen_count = 0;
+    iterate_message_set(session, &context, maildir_select_count_unseen_emails, &unseen_count);
+
+    enum Flags flags = 0;
+    iterate_message_set(session, &context, maildir_select_get_flags_from_mail_inbox, &flags);
+
+    char flags_response_buffer[BUFFER_SIZE];
+    email_bitflags_to_string(flags_response_buffer, flags);
+
+    char response_buffer[BUFFER_SIZE];
+    snprintf(response_buffer, BUFFER_SIZE, SELECT_RESPONSE_STRING,
+             context.message_count,
+             unseen_count,
+             flags_response_buffer);
+
+    if (send_response(session, response_buffer) < 0) return -3;
+    if (complete_command(session, "[READ-WRITE] ", "SELECT") < 0) return -4;
+
+    return 0;
+}
+
+static char* read_email_headers(size_t *header_len, const Email *email, const char *username)
 {
     char filepath[BUFFER_SIZE];
-    if (construct_mail_path(filepath, email, username) < 0) return NULL;
+    if (construct_mail_path(filepath, BUFFER_SIZE, email, username) < 0) return NULL;
 
     char *email_content;
     if ((email_content = read_whole_file(filepath)) == NULL) return NULL;
@@ -666,18 +745,6 @@ static char* read_email_header(size_t *header_len, const Email *email, const cha
     return email_content;
 }
 
-static int iterate_lines(char *input, int (*function)(void *input), void *function_arg)
-{
-    char *save_ptr;
-    const char *header_line = strtok_r(input, "\r\n", &save_ptr);
-    while (header_line)
-    {
-        header_line = strtok_r(NULL, "\r\n", &save_ptr);
-    }
-
-    return 0;
-}
-
 int fetch_body_handle_header(const Session *session, Email *email, const size_t email_index, void *arg)
 {
     char *email_content;
@@ -685,104 +752,181 @@ int fetch_body_handle_header(const Session *session, Email *email, const size_t 
 
     size_t header_len;
 
-    if ((email_content = read_email_header(&header_len, email, session->username)) == NULL) return -1;
+    if ((email_content = read_email_headers(&header_len, email, session->username)) == NULL) return -1;
 
     snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN, FETCH_BODY_RESPONSE_STRING,
              email_index + 1,
              "HEADER",
-             "",
              header_len,
              email_content);
 
     send_response(session, response_buffer);
 
+    free(email_content);
+
     return 0;
 }
 
-int fetch_body_handle_header_fields(const Session *session, Email *email, const size_t email_index, void *arg)
+static int fetch_parse_user_args(char *args, char *tok_buffer[MAX_TOK])
 {
-    char **user_header_field_tokens = arg;
+    char *save_ptr;
+    char *arg = strtok_r(args, " ", &save_ptr);
+    for (int i = 0; i < MAX_TOK && arg; ++i)
+    {
+        tok_buffer[i] = arg;
 
+        arg = strtok_r(NULL, " ", &save_ptr);
+    }
+    return 0;
+}
+//
+// static int fetch_get_headers_from_string(char *email_header, const char *header_query, char *buffer,
+//                                          const size_t buffer_size,
+//                                          size_t *header_lens)
+// {
+//     char header_query_copy[BUFFER_SIZE];
+//     strncpy(header_query_copy, header_query, BUFFER_SIZE);
+//     char *user_arg_tok[MAX_TOK] = {NULL};
+//     fetch_parse_user_args(header_query_copy, user_arg_tok);
+//
+//     size_t offset = 0;
+//
+//     char *save_ptr;
+//     const char *header_line = strtok_r(email_header, "\r\n", &save_ptr);
+//     while (header_line)
+//     {
+//         if (*header_line == '\t') goto SKIP; //Belongs to a Header; Is NOT an independent header
+//
+//         char current_header_name[BUFFER_SIZE];
+//         char *header_name_end = memccpy(current_header_name, header_line, ':', BUFFER_SIZE);
+//         if (header_name_end == NULL) return -1;
+//         header_name_end[-1] = 0;
+//
+//         for (int token_index = 0; token_index < MAX_TOK && user_arg_tok[token_index]; ++token_index)
+//         //TODO this has O^2 which is horrible -> Hash Map maybe
+//         {
+//             if (strncmp(current_header_name, user_arg_tok[token_index], BUFFER_SIZE) == 0)
+//             {
+//                 offset += snprintf(buffer + offset, buffer_size - offset, "%s\r\n", header_line);
+//             }
+//         }
+//
+//     SKIP:
+//         header_line = strtok_r(NULL, "\r\n", &save_ptr);
+//     }
+//
+//     *header_lens = offset;
+//
+//     return 0;
+// }
+
+static int fetch_process_email_headers( // :)
+    char *header_content,
+    const char *header_query,
+    const bool exclude_headers,
+    char *response_headers_buffer,
+    const size_t response_headers_size,
+    size_t *header_lens)
+{
     size_t offset = 0;
-    char response_headers[MAX_EMAIL_CONTENT_LEN];
-
-    char *header_content;
-    size_t header_len = 0;
-    if ((header_content = read_email_header(&header_len, email, session->username)) == NULL) return -2;
-
+    char header_query_copy[BUFFER_SIZE];
+    strncpy(header_query_copy, header_query, BUFFER_SIZE);
+    char *user_arg_tok[MAX_TOK] = {NULL};
+    fetch_parse_user_args(header_query_copy, user_arg_tok);
 
     char *save_ptr;
     const char *header_line = strtok_r(header_content, "\r\n", &save_ptr);
     while (header_line)
     {
+        if (*header_line == '\t') goto SKIP;
+
         char current_header_name[BUFFER_SIZE];
         char *header_name_end = memccpy(current_header_name, header_line, ':', BUFFER_SIZE);
         if (header_name_end == NULL) return -1;
         header_name_end[-1] = 0;
 
-        for (int token_index = 0; token_index < MAX_TOK && user_header_field_tokens[token_index]; ++token_index)
-            //TODO this has O^2 which is horrible -> Hash Map maybe
+        bool found_header = false;
+        for (int token_index = 0; token_index < MAX_TOK && user_arg_tok[token_index]; ++token_index)
         {
-            if (strncmp(current_header_name, user_header_field_tokens[token_index], BUFFER_SIZE) == 0)
+            if (strncmp(current_header_name, user_arg_tok[token_index], BUFFER_SIZE) == 0)
             {
-                offset += snprintf(response_headers + offset, BUFFER_SIZE - offset, "%s\r\n", header_line);
+                found_header = true;
+                break;
             }
         }
 
-        header_line = strtok_r(NULL, "\r\n", &save_ptr);
+        if ((found_header && !exclude_headers) || (!found_header && exclude_headers))
+        {
+            offset += snprintf(response_headers_buffer + offset, response_headers_size - offset, "%s\r\n", header_line);
+        }
+
+        SKIP:
+            header_line = strtok_r(NULL, "\r\n", &save_ptr);
     }
 
+    *header_lens = offset;
+    return 0;
+}
+
+
+int fetch_body_handle_header_fields(const Session *session, Email *email, const size_t email_index, void *arg)
+{
+    char response_headers[MAX_EMAIL_CONTENT_LEN];
+
+    char *header_content;
+    size_t header_len = 0;
+    if ((header_content = read_email_headers(&header_len, email, session->username)) == NULL) return -2;
+
+    size_t header_lens = 0;
+    if (fetch_process_email_headers(header_content,
+        arg,
+        false,
+        response_headers,
+        MAX_EMAIL_CONTENT_LEN,
+        &header_lens) < 0)
+        return -3;
+
+
     char response[MAX_EMAIL_CONTENT_LEN * 2];
-    snprintf(response, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_RESPONSE_STRING,
-             email_index,
-             "HEADER.FIELDS ",
+    snprintf(response, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_FIELDS_RESPONSE_STRING,
+             email_index + 1,
              (char *) arg,
-             offset,
+             header_lens,
              response_headers);
 
     send_response(session, response);
 
     free(header_content);
+
     return 0;
 }
 
 int fetch_body_handle_header_fields_not(const Session *session, Email *email, const size_t email_index, void *arg)
 {
-    char **user_header_field_tokens = arg; // I HATE THIS :)
+    char arg_copy[BUFFER_SIZE];
+    strncpy(arg_copy, arg, BUFFER_SIZE);
+    char *user_arg_tok[MAX_TOK] = {NULL};
+    fetch_parse_user_args(arg_copy, user_arg_tok);
 
     size_t offset = 0;
     char response_headers[MAX_EMAIL_CONTENT_LEN];
 
     char *header_content;
     size_t header_len = 0;
-    if ((header_content = read_email_header(&header_len, email, session->username)) == NULL) return -2;
+    if ((header_content = read_email_headers(&header_len, email, session->username)) == NULL) return -2;
 
-
-    char *save_ptr;
-    const char *header_line = strtok_r(header_content, "\r\n", &save_ptr);
-    while (header_line)
-    {
-        char current_header_name[BUFFER_SIZE];
-        char *header_name_end = memccpy(current_header_name, header_line, ':', BUFFER_SIZE);
-        if (header_name_end == NULL) return -1;
-        header_name_end[-1] = 0;
-
-        for (int token_index = 0; token_index < MAX_TOK && user_header_field_tokens[token_index]; ++token_index)
-            //TODO this has O^2 which is horrible -> Hash Map maybe
-        {
-            if (strncmp(current_header_name, user_header_field_tokens[token_index], BUFFER_SIZE) != 0)
-            {
-                offset += snprintf(response_headers + offset, BUFFER_SIZE - offset, "%s\r\n", header_line);
-            }
-        }
-
-        header_line = strtok_r(NULL, "\r\n", &save_ptr);
-    }
+    size_t header_lens = 0;
+    if (fetch_process_email_headers(header_content,
+         arg,
+         true,
+         response_headers,
+         MAX_EMAIL_CONTENT_LEN,
+         &header_lens) < 0)
+        return -3;
 
     char response[MAX_EMAIL_CONTENT_LEN * 2];
-    snprintf(response, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_RESPONSE_STRING,
-             email_index,
-             "HEADER.FIELDS ",
+    snprintf(response, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_FIELDS_NOT_RESPONSE_STRING,
+             email_index + 1,
              (char *) arg,
              offset,
              response_headers);
@@ -800,6 +944,57 @@ int fetch_body_text(const Session *session, Email *email, const size_t email_ind
 
 int fetch_body_mime(const Session *session, Email *email, const size_t email_index, void *arg)
 {
+    char filepath[BUFFER_SIZE]; //TODO mime parts altering ? & refactor
+    if (construct_mail_path(filepath, BUFFER_SIZE, email, session->username) < 0) return -1;
+
+    char *email_content;
+    if ((email_content = read_whole_file(filepath)) == NULL) return -2;
+
+    char *working_copy = strdup(email_content);
+    char *end_header   = strstr(working_copy, "\r\n\r\n");
+    if (!end_header) return -3;
+    end_header += 2;
+    *end_header = 0;
+
+    size_t header_len = 0;
+    char content_type_buffer[BUFFER_SIZE];
+    if (fetch_process_email_headers(
+        working_copy,
+        "Content-Type",
+        false,
+        content_type_buffer,
+        BUFFER_SIZE,
+        &header_len) < 0)
+        return -4;
+
+    char boundary[BUFFER_SIZE];
+    char *boundary_start = strstr(content_type_buffer, "boundary=\"");
+    if (!boundary_start) return -4;
+    boundary_start += sizeof "boundary=\"" - 1;
+    char *boundary_end = strrchr(boundary_start, '"');
+    if (!boundary_end) return -5;
+    const ptrdiff_t boundary_len = boundary_end - boundary_start;
+    if (boundary_len >= BUFFER_SIZE) return -6;
+    strncpy(boundary, boundary_start, boundary_len);
+    boundary[boundary_len] = 0;
+
+    uint8_t user_query_mime_section;
+    if ((user_query_mime_section = parse_unsigned_number(arg, UINT8_MAX)) < 0) return -7;
+
+    char *save_ptr;
+    const char *mime_section = strtok_r(email_content, boundary, &save_ptr);
+    for (uint8_t i = 0; i < user_query_mime_section && mime_section; ++i)
+    {
+        mime_section = strtok_r(NULL, boundary, &save_ptr);
+    }
+
+    size_t section_len;
+    sscanf(mime_section, "Content-Length: %zu", &section_len);  //TODO make this safe...
+    printf("%zu\n", section_len);
+
+    free(working_copy);
+    free(email_content);
+
     return 0;
 }
 
@@ -813,24 +1008,6 @@ int fetch_handle_envelope(const Session *session, Email *email, const size_t ema
     return 0;
 }
 
-static void fetch_construct_flag_response(char *buffer, const enum Flags flags)
-{
-    size_t offset = 0;
-    for (int i = 0; i < sizeof STORE_FLAGS / sizeof STORE_FLAGS[0]; ++i)
-    {
-        const enum Flags current_flag = (1 << i);
-        if (flags & current_flag)
-        {
-            offset += snprintf(
-                buffer + offset,
-                BUFFER_SIZE - offset,
-                "%s ",
-                STORE_FLAGS[current_flag].long_flag);
-        }
-    }
-    buffer[offset - 1] = 0;
-}
-
 int fetch_handle_flags(const Session *session, Email *email, const size_t email_index, void *arg)
 {
     (void) arg;
@@ -838,7 +1015,7 @@ int fetch_handle_flags(const Session *session, Email *email, const size_t email_
     int retval = 0;
     char response_buffer[RESPONSE_BUFFER_SIZE];
     char flag_buffer[BUFFER_SIZE];
-    fetch_construct_flag_response(flag_buffer, email->flags);
+    email_bitflags_to_string(flag_buffer, email->flags);
     snprintf(response_buffer, RESPONSE_BUFFER_SIZE, FETCH_FLAGS_RESPONSE_STRING, email_index + 1, flag_buffer);
     retval |= send_response(session, response_buffer);
 
@@ -856,20 +1033,6 @@ int fetch_handle_uid(const Session *session, Email *email, const size_t email_in
     return retval;
 }
 
-static int fetch_parse_user_args(char *args, char *tok_buffer[MAX_TOK])
-{
-    char *save_ptr;
-    char *arg = strtok_r(args, " ", &save_ptr);
-    for (int i = 0; i < MAX_TOK && arg; ++i)
-    {
-        tok_buffer[i] = arg;
-
-        arg = strtok_r(NULL, " ", &save_ptr);
-    }
-
-    return 0;
-}
-
 static int fetch_select_fetch_mode(const Session *session, EmailContext *context, const char *data_item)
 {
     regex_t regex;
@@ -885,20 +1048,20 @@ static int fetch_select_fetch_mode(const Session *session, EmailContext *context
         const char *cursor = data_item;
         while (regexec(&regex, cursor, 2, matches, 0) == 0)
         {
-            char *user_arg_tok[MAX_TOK] = {NULL}; //capture the arg in ()
+            char user_args[BUFFER_SIZE] = {0}; //capture the arg in ()
             if (matches[1].rm_so >= 0)
             {
-                char user_args[BUFFER_SIZE] = {0};
-                const regoff_t match_len = matches[1].rm_eo - matches[1].rm_so + 1;
+                const regoff_t match_len = matches[1].rm_eo - matches[1].rm_so;
                 if (match_len > BUFFER_SIZE) continue;
-                strncpy(user_args, cursor, match_len);
-                fetch_parse_user_args(user_args, user_arg_tok);
+                strncpy(user_args, cursor + matches[1].rm_so, match_len);
             }
 
-            iterate_message_set(session, context, FETCH_DATA_ITEMS[i].callback, user_arg_tok);
+            iterate_message_set(session, context, FETCH_DATA_ITEMS[i].callback, user_args);
+            goto END;
         }
     }
 
+END:
     regfree(&regex);
 
     return 0;

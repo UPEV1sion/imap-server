@@ -35,7 +35,8 @@ typedef struct
     char current_path[BUFFER_SIZE];
     char current_tag[MAX_TAG_SIZE + 1];
     time_t timestamp;
-    bool logged_in;
+    bool logged_in_state;
+    bool selected_state;
 } Session;
 
 void start_server(ServerConfig config);

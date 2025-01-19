@@ -21,7 +21,8 @@ const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"};
 
 
 /*----------------SELECT----------------*/
-#define S_INBOX "INBOX"
+#define STANDARD_INBOX "INBOX"
+#define SELECT_RESPONSE_STRING "* %zu EXISTS\r\n* OK[UNSEEN %zu]\r\n* FLAGS (%s)"
 
 
 /*----------------LIST----------------*/
@@ -92,7 +93,9 @@ typedef struct
 
 /*----------------FETCH----------------*/
 #define FETCH_FLAGS_RESPONSE_STRING "* %zu FETCH (FLAGS (%s))"
-#define FETCH_BODY_RESPONSE_STRING "* %zu FETCH (BODY[%s%s] {%zu}\r\n%s\r\n)"
+#define FETCH_BODY_RESPONSE_STRING "* %zu FETCH (BODY[%s] {%zu}\r\n%s)"
+#define FETCH_BODY_FIELDS_RESPONSE_STRING "* %zu FETCH (BODY[HEADER.FIELDS (%s)] {%zu}\r\n%s)"
+#define FETCH_BODY_FIELDS_NOT_RESPONSE_STRING "* %zu FETCH (BODY[HEADER.FIELDS.NOT (%s)] {%zu}\r\n%s)"
 #define FETCH_UID_RESPONSE_STRING "* %zu FETCH (UID %s" //TODO ?
 #define FETCH_ALL_RESPONSE_STRING "* %zu FETCH (FLAGS (%s)\r\nINTERNALDATE \"%s\"\r\nRFC822.SIZE %u\r\nENVELOPE()"//TODO ?
 
@@ -121,9 +124,9 @@ const static struct FetchMode FETCH_DATA_ITEMS[] =
     {"ALL", fetch_handle_all},
     {"BODY\\[HEADER[^.]\\]", fetch_body_handle_header},
     {"BODY\\[HEADER\\.FIELDS \\(([^()]*)\\)\\]", fetch_body_handle_header_fields},
-    {"BODY\\[HEADER\\.FIELD\\.NOT \\(([^()]*)\\)\\]", fetch_body_handle_header_fields_not},
+    {"BODY\\[HEADER\\.FIELDS\\.NOT \\(([^()]*)\\)\\]", fetch_body_handle_header_fields_not},
     {"BODY\\[TEXT\\]", fetch_body_text},
-    {"BODY\\[\\d+\\]", fetch_body_mime},
+    {"BODY\\[([0-9]+)\\]", fetch_body_mime}, // POSIX doesn't support \\d ?!?!
     {"ENVELOPE", fetch_handle_envelope},
     {"FLAGS", fetch_handle_flags},
     {"UID", fetch_handle_uid}

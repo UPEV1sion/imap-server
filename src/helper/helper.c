@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-long long parse_signed_number(const char *str, const size_t upper_bound)
+long long parse_unsigned_number(const char *str, const size_t upper_bound)
 {
     char *end_ptr;
 
@@ -102,7 +102,7 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     return 0;
 }
 
-char *read_whole_file(const char *filename)
+char* read_whole_file(const char *filename)
 {
     FILE *f;
     if ((f = fopen(filename, "r")) == NULL)

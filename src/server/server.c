@@ -1,6 +1,7 @@
 #include "server.h"
 
 #include <iso646.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
@@ -106,8 +107,7 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
     snprintf(buffer, BUFFER_SIZE, SERVER_LOGIN_OK, tok[0], SERVER_CAPABILITIES);
     if (send_response(session, buffer) < 0) return -2;
 
-    snprintf(session->current_path, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, session->username); //TODO
-    session->logged_in = true;
+    session->logged_in_state = true;
 
     return 0;
 }
@@ -137,6 +137,7 @@ static int handle_input(char *input, Session *session)
 
     const char *tag     = tok[0];
     const char *command = tok[1];
+    puts(command);
     strncpy(session->current_tag, tag, MAX_TAG_SIZE);
     session->current_tag[MAX_TAG_SIZE - 1] = 0;
 
@@ -149,14 +150,25 @@ static int handle_input(char *input, Session *session)
         return handle_login(session, tok);
     }
 
-    if (!session->logged_in)
+    if (!session->logged_in_state)
     {
         return 1;
-        // retval = 1; //TODO error respose
+        // retval = 1; //TODO error response
     }
     if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
     {
-        return complete_command(session, "", "LOGOUT");
+        complete_command(session, "", "LOGOUT");
+        shutdown(session->sock, SHUT_RDWR);
+        return INT_MAX;
+    }
+    if (strncasecmp(command, CLIENT_SELECT, sizeof(CLIENT_SELECT) - 1) == 0)
+    {
+        return maildir_select(session, tok[2]);
+    }
+
+    if (!session->selected_state)
+    {
+        return 2;
     }
     if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
     {
@@ -173,10 +185,6 @@ static int handle_input(char *input, Session *session)
     if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
     {
         return maildir_store(session, tok[2], tok[3], tok[4]);
-    }
-    if (strncasecmp(command, CLIENT_SELECT, sizeof(CLIENT_SELECT) - 1) == 0)
-    {
-        //TODO important
     }
     if (strncasecmp(command, CLIENT_EXPUNGE, sizeof(CLIENT_EXPUNGE) - 1) == 0)
     {
@@ -212,7 +220,7 @@ static void* handle_client(void *arg)
             perror("Couldn't read");
             break;
         }
-        handle_input(buffer, &session);
+        if (handle_input(buffer, &session) == INT_MAX) break;
     }
 
     return NULL;
