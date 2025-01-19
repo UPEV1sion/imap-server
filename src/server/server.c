@@ -164,6 +164,7 @@ static int handle_input(char *input, Session *session)
     }
     if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
     {
+        return maildir_fetch(session, tok[2], tok[3]);
     }
     if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
     {

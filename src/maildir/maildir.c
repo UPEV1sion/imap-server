@@ -192,7 +192,7 @@ int maildir_create(const Session *session, const char *name)
     return ret;
 }
 
-int maildir_search(const Session *session, const char *params)
+int maildir_search(const Session *session, char *tok[MAX_TOK])
 {
     return 0;
 }
@@ -242,7 +242,7 @@ static int retrieve_dir(char *dir_buffer, const char *path)
     const char *dir = strrchr(path, '/'); // The / after the dir name...
     if (!dir) return -1;
     strncpy(dir_buffer, dir + 1, DIR_NAME_LEN);
-    dir_buffer[DIR_NAME_LEN - 1] = 0;
+    dir_buffer[DIR_NAME_LEN] = 0;
 
     return 0;
 }
@@ -326,7 +326,7 @@ static int retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
 
 static void construct_flag_str(const Email *email, char *buffer)
 {
-    for (int i = 0; i < sizeof STORE_FLAGS / sizeof STORE_FLAGS[0]; ++i)
+    for (int i = 0; i < FLAG_COUNT; ++i)
     {
         const enum Flags flag = (1 << i);
         if (email->flags & flag)
@@ -342,7 +342,7 @@ static void construct_flag_str(const Email *email, char *buffer)
 
 static int construct_mail_path(char *buffer, const Email *email, const char *username)
 {
-    char flag_buffer[sizeof STORE_FLAGS / sizeof STORE_FLAGS[0] + 1] = {0};
+    char flag_buffer[FLAG_COUNT + 1] = {0};
     construct_flag_str(email, flag_buffer);
     return snprintf(buffer, BUFFER_SIZE, FORMAT_STR_MAILDIR,
                     FILE_PATH_MAILDIR,
@@ -359,8 +359,8 @@ static int transfer_email_context(EmailContext *old_context, EmailContext *new_c
         const size_t old_email_index = old_context->message_nums[i] - 1;
         const size_t new_email_index = new_context->message_nums[i] - 1;
 
-        Email *old_email = old_context->emails + old_email_index;
-        Email *new_email = new_context->emails + new_email_index;
+        const Email *old_email = old_context->emails + old_email_index;
+        const Email *new_email = new_context->emails + new_email_index;
 
         char old_path[BUFFER_SIZE] = {0};
         char new_path[BUFFER_SIZE] = {0};
@@ -645,7 +645,7 @@ static int read_email(char *buffer, const Email *email, const char *username)
     FILE *file = fopen(filepath, "r");
     if (!file) return -1;
 
-    if (!fread(buffer, sizeof(char), BUFFER_SIZE, file)) retval = -2;
+    if (!fread(buffer, sizeof(char), MAX_EMAIL_CONTENT_LEN, file)) retval = -2;
 
     fclose(file);
 
@@ -670,7 +670,7 @@ static void fetch_body_construct_flag_response(char *buffer, const enum Flags fl
     size_t offset = 0;
     for (int i = 0; i < sizeof STORE_FLAGS / sizeof STORE_FLAGS[0]; ++i)
     {
-        const enum Flag current_flag = (1 << i);
+        const enum Flags current_flag = (1 << i);
         if (flags & current_flag)
         {
             offset += snprintf(
@@ -721,7 +721,7 @@ static int fetch_parse_user_header_fields(char *buffer, size_t *header_len, char
         fprintf(stderr, "Regex compilation failed!");
         return -2;
     }
-    while (regexec(&regex, *header_fields, 1, matches, 0) == 0)
+    while (regexec(&regex, *header_fields, 1, matches, 0) == 0) //FIXME
     {
         const regoff_t match_size = matches[0].rm_eo - matches[0].rm_so;
         *header_fields += matches[0].rm_eo + 1;
@@ -741,8 +741,10 @@ static int fetch_parse_user_header_fields(char *buffer, size_t *header_len, char
     return retval;
 }
 
-static int fetch_header_get_user_header_fields(const char *user_header_fields, char *email_headers, char *buffer, size_t *header_len)
+static int fetch_header_get_user_header_fields(char *user_header_fields, char *email_headers, char *buffer, size_t *header_len)
 {
+    char *tok[MAX_TOK];
+    tokenize_string(tok, user_header_fields);
     char *save_ptr;
     const char *line = strtok_r(email_headers, "\r\n", &save_ptr);
     size_t offset = 0;
@@ -750,7 +752,7 @@ static int fetch_header_get_user_header_fields(const char *user_header_fields, c
     {
         size_t current_header_len = 0;
         char current_header_buffer[BUFFER_SIZE] = {0};
-        if (fetch_parse_user_header_fields(current_header_buffer, &current_header_len, &user_header_fields)) return -1;
+        if (fetch_parse_user_header_fields(current_header_buffer, &current_header_len, tok + 1)) return -1;
         if (strncmp(current_header_buffer, line, current_header_len) == 0)
         {
             offset += snprintf(buffer + offset, BUFFER_SIZE - offset, "%s\r\n", line);
@@ -777,7 +779,7 @@ int fetch_body_handle_header_fields(const Session *session, const char *user_hea
 
         size_t total_len = 0;
 
-        if (fetch_header_get_user_header_fields(user_header_fields, email_header_buffer, user_header_buffer, &total_len) < 0) return -2;
+        if (fetch_header_get_user_header_fields((char *) user_header_fields, email_header_buffer, user_header_buffer, &total_len) < 0) return -2;
 
 
         char response_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
@@ -834,7 +836,7 @@ int fetch_handle_body(const Session *session, const char *args, const EmailConte
         size_t counter = 0;
         while (regexec(&regex, cursor, 1, matches, 0) == 0)
         {
-            BODY_ARGS[i].function(session, cursor + matches[0].rm_so, context);
+            BODY_ARGS[i].function(session, cursor, context);
             if (counter >= MAX_TOK) break;
             cursor += matches[0].rm_eo + 1;
             counter++;
@@ -896,7 +898,7 @@ static int fetch_select_fetch_mode(const Session *session, const EmailContext *c
         regmatch_t matches[1];
         if (regcomp(&regex, FETCH_DATA_ITEMS[i].regex_arg, REG_EXTENDED))
         {
-            fprintf(stderr, "Regex compilation failed!");
+            fprintf(stderr, "Invalid Regular Expression: %s\n", FETCH_DATA_ITEMS[i].regex_arg);
             return -1;
         }
         const char *cursor   = data_item;

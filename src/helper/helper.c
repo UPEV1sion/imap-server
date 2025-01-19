@@ -67,11 +67,10 @@ char* parse_email_id(char *email)
 int tokenize_string(char *tok[MAX_TOK], char *input)
 {
     char *endline;
-    if ((endline = strstr(input, "\r\n")) == NULL)
+    if ((endline = strstr(input, "\r\n")) != NULL)
     {
-        return -1;
+        *endline = 0;
     }
-    *endline = 0;
 
     // char *save_ptr;
     // char *input_tok = strtok_r(input, " ", &save_ptr);
