@@ -28,6 +28,6 @@ enum
     }                            \
 } while(0)
 
-long long parse_signed_number(const char *str, ssize_t upper_bound);
+long long parse_signed_number(const char *str, size_t upper_bound);
 char* parse_email_id(char *email);
 int tokenize_string(char *tok[MAX_TOK], char *input);

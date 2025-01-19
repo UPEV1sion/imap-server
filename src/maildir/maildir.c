@@ -36,7 +36,7 @@ static void iterate_message_set(
 {
     for (size_t i = 0; i < context->message_count; ++i)
     {
-        const uint32_t email_index = context->message_nums[i] - 1;
+        const size_t email_index = context->message_nums[i] - 1;
         Email *current_email       = context->emails + email_index;
         function_ptr(current_email, function_param);
     }
@@ -242,6 +242,7 @@ static int retrieve_dir(char *dir_buffer, const char *path)
     const char *dir = strrchr(path, '/'); // The / after the dir name...
     if (!dir) return -1;
     strncpy(dir_buffer, dir + 1, DIR_NAME_LEN);
+    dir_buffer[DIR_NAME_LEN - 1] = 0;
 
     return 0;
 }
@@ -339,7 +340,7 @@ static void construct_flag_str(const Email *email, char *buffer)
     }
 }
 
-static int construct_mail_path(char *buffer, Email *email, const char *username)
+static int construct_mail_path(char *buffer, const Email *email, const char *username)
 {
     char flag_buffer[sizeof STORE_FLAGS / sizeof STORE_FLAGS[0] + 1] = {0};
     construct_flag_str(email, flag_buffer);
@@ -355,8 +356,8 @@ static int transfer_email_context(EmailContext *old_context, EmailContext *new_c
 {
     for (size_t i = 0; i < old_context->message_count; ++i)
     {
-        const uint32_t old_email_index = old_context->message_nums[i] - 1;
-        const uint32_t new_email_index = new_context->message_nums[i] - 1;
+        const size_t old_email_index = old_context->message_nums[i] - 1;
+        const size_t new_email_index = new_context->message_nums[i] - 1;
 
         Email *old_email = old_context->emails + old_email_index;
         Email *new_email = new_context->emails + new_email_index;
@@ -372,33 +373,33 @@ static int transfer_email_context(EmailContext *old_context, EmailContext *new_c
     return 0;
 }
 
-static size_t parse_message_set_normal(uint32_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR], char *message_set)
+static size_t parse_message_set_normal(size_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR], char *message_set)
 {
-    uint32_t *message_nums = *message_nums_ptr;
+    size_t *message_nums = *message_nums_ptr;
     char *save_ptr;
     const char *tok     = strtok_r(message_set, ",", &save_ptr);
     size_t num_messages = 0;
     for (; num_messages < MAX_EMAILS_PER_DIR && tok; ++num_messages)
     {
-        message_nums[num_messages] = (uint32_t) parse_signed_number(tok, MAX_EMAILS_PER_DIR);
+        message_nums[num_messages] = (size_t) parse_signed_number(tok, MAX_EMAILS_PER_DIR);
         tok                        = strtok_r(NULL, ",", &save_ptr);
     }
 
     return num_messages;
 }
 
-static void parse_message_set_all(uint32_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR])
+static void parse_message_set_all(size_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR])
 {
-    uint32_t *message_nums = *message_nums_ptr;
+    size_t *message_nums = *message_nums_ptr;
     for (size_t i = 0; i < MAX_EMAILS_PER_DIR; ++i)
     {
         message_nums[i] = i + 1;
     }
 }
 
-static size_t parse_message_set_slice(uint32_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR], const char *message_set)
+static size_t parse_message_set_slice(size_t (*message_nums_ptr)[MAX_EMAILS_PER_DIR], const char *message_set)
 {
-    uint32_t *message_nums = *message_nums_ptr;
+    size_t *message_nums = *message_nums_ptr;
     char *slice            = strchr(message_set, ':');
     if (!slice)
     {
@@ -419,7 +420,7 @@ static size_t parse_message_set_slice(uint32_t (*message_nums_ptr)[MAX_EMAILS_PE
     return message_count;
 }
 
-static size_t parse_message_set(uint32_t (*message_nums)[MAX_EMAILS_PER_DIR], char *message_set, const int mail_count)
+static size_t parse_message_set(size_t (*message_nums)[MAX_EMAILS_PER_DIR], char *message_set, const int mail_count)
 {
     if (*message_set == '*')
     {
@@ -460,8 +461,7 @@ static void store_parse_user_flags(enum Flags *flag_buffer, const char *flag_str
     for (int i = 0; i < sizeof STORE_FLAGS / sizeof STORE_FLAGS[0]; ++i)
     {
         const enum Flags flag = (1 << i);
-        const char *flag_ptr  = strstr(flag_string, STORE_FLAGS[flag].long_flag);
-        if (flag_ptr)
+        if (strstr(flag_string, STORE_FLAGS[flag].long_flag))
         {
             *flag_buffer |= flag;
         }
@@ -634,6 +634,37 @@ int maildir_select(const Session *session, const char *dir)
     return 0;
 }
 
+static int read_email(char *buffer, const Email *email, const char *username)
+{
+    int retval = 0;
+
+    char filepath[BUFFER_SIZE];
+
+    construct_mail_path(filepath, email, username);
+
+    FILE *file = fopen(filepath, "r");
+    if (!file) return -1;
+
+    if (!fread(buffer, sizeof(char), BUFFER_SIZE, file)) retval = -2;
+
+    fclose(file);
+
+    return retval;
+}
+
+static int read_email_header(char *buffer, size_t *header_len, const Email *email, const char *username)
+{
+    if (read_email(buffer, email, username) < 0) return -1;
+
+    char *header_end = strstr(buffer, "\r\n\r\n");
+    if (!header_end) return -2;
+    header_end += 2;
+    *header_end = 0;
+    *header_len = header_end - buffer;
+
+    return 0;
+}
+
 static void fetch_body_construct_flag_response(char *buffer, const enum Flags flags)
 {
     size_t offset = 0;
@@ -652,35 +683,132 @@ static void fetch_body_construct_flag_response(char *buffer, const enum Flags fl
     buffer[offset - 1] = 0;
 }
 
-int fetch_body_handle_flags(const Session *session, const char *flag, const EmailContext *context)
-{
-
-    return 0;
-}
-
 int fetch_body_handle_header(const Session *session, const char *header, const EmailContext *context)
 {
+    for (size_t i = 0; i < context->message_count; ++i)
+    {
+        const size_t email_index = context->message_nums[i] - 1;
+        const Email *current_email = context->emails + email_index;
+        char email_content_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
+        char response_buffer[MAX_EMAIL_CONTENT_LEN];
+
+        size_t header_len;
+
+        if (read_email_header(email_content_buffer, &header_len, current_email, session->username) < 0) return -1;
+
+        snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN, FETCH_BODY_RESPONSE_STRING,
+            email_index + 1,
+            "HEADER",
+            "",
+            header_len,
+            email_content_buffer);
+
+        send_response(session, response_buffer);
+    }
 
     return 0;
 }
 
-int fetch_body_handle_header_fields(const Session *session, const char *header_field, const EmailContext *context)
+static int fetch_parse_user_header_fields(char *buffer, size_t *header_len, char **header_fields)
 {
+    int retval = 0;
+
+    regex_t regex;
+    regmatch_t matches[1];
+
+    if (regcomp(&regex, REGEX_USER_FLAGS, REG_EXTENDED))
+    {
+        fprintf(stderr, "Regex compilation failed!");
+        return -2;
+    }
+    while (regexec(&regex, *header_fields, 1, matches, 0) == 0)
+    {
+        const regoff_t match_size = matches[0].rm_eo - matches[0].rm_so;
+        *header_fields += matches[0].rm_eo + 1;
+        if (match_size > BUFFER_SIZE)
+        {
+            retval = -1;
+            goto END;
+        }
+        strncpy(buffer, *header_fields, match_size);
+        buffer[match_size - 1] = 0;
+        *header_len = match_size;
+    }
+
+    END:
+    regfree(&regex);
+
+    return retval;
+}
+
+static int fetch_header_get_user_header_fields(const char *user_header_fields, char *email_headers, char *buffer, size_t *header_len)
+{
+    char *save_ptr;
+    const char *line = strtok_r(email_headers, "\r\n", &save_ptr);
+    size_t offset = 0;
+    while (line)
+    {
+        size_t current_header_len = 0;
+        char current_header_buffer[BUFFER_SIZE] = {0};
+        if (fetch_parse_user_header_fields(current_header_buffer, &current_header_len, &user_header_fields)) return -1;
+        if (strncmp(current_header_buffer, line, current_header_len) == 0)
+        {
+            offset += snprintf(buffer + offset, BUFFER_SIZE - offset, "%s\r\n", line);
+        }
+
+        line = strtok_r(NULL, "\r\n", &save_ptr);
+    }
+
+    *header_len = offset;
+
+    return 0;
+}
+
+int fetch_body_handle_header_fields(const Session *session, const char *user_header_fields, const EmailContext *context)
+{
+    for (size_t i = 0; i < context->message_count; ++i)
+    {
+        const size_t email_index = context->message_nums[i] - 1;
+        const Email *current_email = context->emails + email_index;
+        char email_header_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
+        char user_header_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
+        size_t header_len = 0;
+        if (read_email_header(email_header_buffer, &header_len, current_email, session->username) < 0) return -1;
+
+        size_t total_len = 0;
+
+        if (fetch_header_get_user_header_fields(user_header_fields, email_header_buffer, user_header_buffer, &total_len) < 0) return -2;
+
+
+        char response_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
+        snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN, FETCH_BODY_RESPONSE_STRING,
+            email_index + 1,
+            "HEADER.FIELDS ",
+            user_header_fields,
+            total_len,
+            user_header_buffer);
+
+        if (send_response(session, response_buffer) < 0) return -3;
+    }
+
     return 0;
 }
 
 int fetch_body_handle_header_fields_not(const Session *session, const char *neg_header_field, const EmailContext *context)
 {
+
     return 0;
 }
 
 int fetch_body_text(const Session *session, const char *text, const EmailContext *context)
 {
+
     return 0;
 }
 
 int fetch_body_mime(const Session *session, const char *mime, const EmailContext *context)
 {
+
     return 0;
 }
 
@@ -730,12 +858,12 @@ int fetch_handle_flags(const Session *session, const char *flags, const EmailCon
     int retval = 0;
     for (int i = 0; i < MAX_EMAILS_PER_DIR; ++i)
     {
-        const uint32_t email_index = context->message_nums[i] - 1;
+        const size_t email_index = context->message_nums[i] - 1;
         const Email *current_email = context->emails + email_index;
         char response_buffer[BUFFER_SIZE];
         char flag_buffer[BUFFER_SIZE];
         fetch_body_construct_flag_response(flag_buffer, current_email->flags);
-        snprintf(response_buffer, BUFFER_SIZE, "* %d FETCH (FLAGS (%s))", i, flag_buffer);
+        snprintf(response_buffer, BUFFER_SIZE, FETCH_FLAGS_RESPONSE_STRING, email_index + 1, flag_buffer);
         retval |= send_response(session, response_buffer);
     }
 
@@ -748,10 +876,10 @@ int fetch_handle_uid(const Session *session, const char *uid, const EmailContext
     int retval = 0;
     for (size_t i = 0; i < context->message_count; ++i)
     {
-        const uint32_t email_index = context->message_nums[i] - 1;
+        const size_t email_index = context->message_nums[i] - 1;
         const Email *current_email = context->emails + email_index;
         char buffer[BUFFER_SIZE];
-        snprintf(buffer, BUFFER_SIZE, "* %u FETCH %s", email_index + 1, current_email->id);
+        snprintf(buffer, BUFFER_SIZE, FETCH_UID_RESPONSE_STRING, email_index + 1, current_email->id);
         retval |= send_response(session, buffer);
     }
 

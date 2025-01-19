@@ -9,6 +9,7 @@ enum
     DIR_NAME_LEN       = 3,
     MAX_FILE_NAME      = 256,
     MAX_EMAILS_PER_DIR = 512,
+    MAX_EMAIL_CONTENT_LEN = 16384
 };
 
 #define MAILDIR_ROOT "Maildir"
@@ -88,7 +89,7 @@ typedef struct
 typedef struct
 {
     Email emails[MAX_EMAILS_PER_DIR];
-    uint32_t message_nums[MAX_EMAILS_PER_DIR]; //TODO maybe 0 offset...
+    size_t message_nums[MAX_EMAILS_PER_DIR]; //TODO maybe 0 offset...
     size_t message_count;
 } EmailContext;
 
@@ -104,6 +105,11 @@ typedef struct
 
 
 /*----------------FETCH----------------*/
+#define FETCH_FLAGS_RESPONSE_STRING "* %zu FETCH (FLAGS (%s))"
+#define FETCH_BODY_RESPONSE_STRING "* %zu FETCH (BODY[%s%s] {%zu}\r\n%s\r\n)"
+#define FETCH_UID_RESPONSE_STRING "* %zu FETCH (UID " //TODO
+#define FETCH_ALL_RESPONSE_STRING "* %zu FETCH (FLAGS (%s)\r\nINTERNALDATE \"%s\"\r\nRFC822.SIZE %u\r\nENVELOPE()"//TODO ?
+
 struct FetchMode
 {
     char *regex_arg;
@@ -112,9 +118,9 @@ struct FetchMode
 
 int fetch_handle_all(const Session *, const char *, const EmailContext *);
 int fetch_handle_body(const Session *, const char *, const EmailContext *);
-int fetch_handle_envelope(const Session *, const char *, const EmailContext *);
+int fetch_handle_envelope(const Session *, const char *, const EmailContext *); //TODO ?
 int fetch_handle_flags(const Session *, const char *, const EmailContext *);
-int fetch_handle_uid(const Session *, const char *, const EmailContext *);
+int fetch_handle_uid(const Session *, const char *, const EmailContext *); //TODO Paul
 
 const static struct FetchMode FETCH_DATA_ITEMS[]
 {
@@ -127,16 +133,16 @@ const static struct FetchMode FETCH_DATA_ITEMS[]
 
 
 /*----------------FETCH:REGEX BODY ARG----------------*/
-int fetch_body_handle_flags(const Session *, const char *, const EmailContext *);
 int fetch_body_handle_header(const Session *, const char *, const EmailContext *);
 int fetch_body_handle_header_fields(const Session *, const char *, const EmailContext *);
 int fetch_body_handle_header_fields_not(const Session *, const char *, const EmailContext *);
 int fetch_body_text(const Session *, const char *, const EmailContext *);
 int fetch_body_mime(const Session *, const char *, const EmailContext *);
 
+#define REGEX_USER_FLAGS "[\\w-]+"
+
 const static struct FetchMode BODY_ARGS[]
 {
-    {"FLAGS", fetch_body_handle_flags},
     {"HEADER", fetch_body_handle_header},
     {"HEADER\\.FIELDS", fetch_body_handle_header_fields},
     {"HEADER\\.FIELD\\.NOT", fetch_body_handle_header_fields_not},

@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-long long parse_signed_number(const char *str, const ssize_t upper_bound)
+long long parse_signed_number(const char *str, const size_t upper_bound)
 {
     char *end_ptr;
 

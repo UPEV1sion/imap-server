@@ -100,6 +100,7 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
     if (end_username == NULL) return -1;
     *end_username = 0;
     strncpy(session->username, start_username, MAX_USER_LEN);
+    session->username[MAX_USER_LEN - 1] = 0;
 
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_LOGIN_OK, tok[0], SERVER_CAPABILITIES);
@@ -137,6 +138,7 @@ static int handle_input(char *input, Session *session)
     const char *tag     = tok[0];
     const char *command = tok[1];
     strncpy(session->current_tag, tag, MAX_TAG_SIZE);
+    session->current_tag[MAX_TAG_SIZE - 1] = 0;
 
     if (strncasecmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
     {
@@ -197,7 +199,7 @@ static void* handle_client(void *arg)
     if (send_greet(&session) < 0)
     {
         fprintf(stderr, "Failed to send greet");
-        close(session.sock);         //TODO ?
+        close(session.sock); //TODO ?
         return NULL;
     } //TODO handle unauthorized/authorized separately
 
@@ -217,11 +219,8 @@ static void* handle_client(void *arg)
 
 static void init_session(Session *session)
 {
-    session->current_path[BUFFER_SIZE - 1] = 0;
-    session->current_tag[MAX_TAG_SIZE]     = 0;
-    session->username[MAX_USER_LEN - 1]    = 0;
-    session->timestamp                     = time(NULL);
-    session->logged_in                     = false;
+    memset(session, 0, sizeof(Session));
+    session->timestamp = time(NULL);
 }
 
 static void* accept_incoming(void *arg)
