@@ -101,3 +101,35 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
 
     return 0;
 }
+
+char *read_whole_file(const char *filename)
+{
+    FILE *f;
+    if ((f = fopen(filename, "r")) == NULL)
+    {
+        perror("fopen");
+        return NULL;
+    }
+
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *buffer = malloc(size + 1);
+    if (buffer == NULL)
+    {
+        perror("malloc");
+        return NULL;
+    }
+    if (fread(buffer, sizeof(char), size, f) != size)
+    {
+        fprintf(stderr, "fread failed");
+        free(buffer);
+        fclose(f);
+        return NULL;
+    }
+    buffer[size] = 0;
+
+    fclose(f);
+
+    return buffer;
+}

@@ -17,7 +17,7 @@ enum
 enum
 {
     MAX_TOK     = 100,
-    BUFFER_SIZE = 1024
+    BUFFER_SIZE = 1024,
 };
 
 #define assertmsg(cond, msg) do{ \
@@ -31,3 +31,4 @@ enum
 long long parse_signed_number(const char *str, size_t upper_bound);
 char* parse_email_id(char *email);
 int tokenize_string(char *tok[MAX_TOK], char *input);
+char *read_whole_file(const char *filename);
