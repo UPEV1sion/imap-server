@@ -1,6 +1,5 @@
 #include "server.h"
 
-#include <iso646.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,7 +8,6 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <string.h>
-#include <mqueue.h>
 
 #include "../maildir/maildir.h"
 
@@ -27,10 +25,6 @@
 #define SERVER_COMMAND_COMPLETED "%s OK %s%s completed"
 #define SERVER_LOGOUT "* BYE IMAP4rev1 server terminating connection\r\n%s OK LOGOUT completed"
 
-
-/*---------Server:Internal---------*/
-static pthread_t server_thread_id;
-
 /*---------Client---------*/
 #define CLIENT_LOGIN "LOGIN"
 #define CLIENT_AUTH_LOGIN "AUTHENTICATE LOGIN"
@@ -44,6 +38,10 @@ static pthread_t server_thread_id;
 #define CLIENT_SELECT "SELECT"
 #define CLIENT_EXPUNGE "EXPUNGE"
 #define CLIENT_CREATE "CREATE"
+
+/*---------Server:Internal---------*/
+static pthread_t server_thread_id;
+
 
 enum
 {
@@ -111,24 +109,6 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
 
     return 0;
 }
-
-
-static int handle_search(const int sock, char *tok[MAX_TOK])
-{
-    return 0;
-}
-
-static int handle_select(Session *session, const char *dir)
-{
-    if (!dir) return -1;
-    // if (strncmp(dir, M_INBOX, sizeof(M_INBOX) - 1) == 0)
-    // {
-    //
-    // }
-
-    return 0;
-}
-
 
 static int handle_input(char *input, Session *session)
 {
@@ -232,16 +212,20 @@ static void init_session(Session *session)
     session->timestamp = time(NULL);
 }
 
-
 static void* accept_incoming(void *arg)
 {
     //TODO thread pool (no prio)
-
     const int sock = *(int *) arg;
     free(arg);
 
     for (;;)
     {
+        int client_sock;
+        if ((client_sock = accept(sock, NULL, NULL)) == -1)
+        {
+            perror("Couldn't accept connection");
+            continue;
+        }
         Session *session = malloc(sizeof(Session));
         if (session == NULL)
         {
@@ -249,12 +233,7 @@ static void* accept_incoming(void *arg)
             continue;
         }
         init_session(session);
-        if ((session->sock = accept(sock, NULL, NULL)) == -1)
-        {
-            perror("Couldn't accept connection");
-            free(session);
-            continue;
-        }
+        session->sock = client_sock;
         if (pthread_create(&session->thread_id, NULL, handle_client, session) != 0)
         {
             perror("Error creating thread");
@@ -284,7 +263,7 @@ static void init_server(const ServerConfig config)
     assertmsg(bind(*sock, (struct sockaddr*) &server_addr, sizeof (struct sockaddr)) != -1, "Couldn't bind socket");
     assertmsg(listen(*sock, QUEUE_SIZE) != -1, "Couldn't set queue");
     assertmsg(pthread_create(&server_thread_id, NULL, accept_incoming, sock) == 0, "Couldn't create server thread");
-    assertmsg(pthread_detach(server_thread_id) == 0, "Couldn't detach server thread");
+    // assertmsg(pthread_detach(server_thread_id) == 0, "Couldn't detach server thread");
 }
 
 void start_server(const ServerConfig config)
@@ -300,6 +279,11 @@ void cleanup_server(void)
 {
     if (pthread_cancel(server_thread_id) != 0)
     {
-        fprintf(stderr, "Couldn't cancel server thread.");
+        fprintf(stderr, "Couldn't cancel server thread\n");
+        return;
+    }
+    if (pthread_join(server_thread_id, NULL) != 0)
+    {
+        fprintf(stderr, "Couldn't join server thread\n");
     }
 }
