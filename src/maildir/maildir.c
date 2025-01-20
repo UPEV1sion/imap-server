@@ -1008,7 +1008,7 @@ static int fetch_body_mime_extract_mime_part(const string_t boundary, char **mim
     mime_part_start = strstr(mime_part_start, "\r\n");
     if (!mime_part_start) return -2;
     mime_part_start += 2;
-    *mime_part_end = strstr(mime_part_start + boundary.len, boundary.str);
+    *mime_part_end = strstr(mime_part_start, boundary.str);
     if (!*mime_part_end) return -3;
 
     const ptrdiff_t mime_part_len            = *mime_part_end - mime_part_start;
