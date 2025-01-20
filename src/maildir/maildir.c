@@ -241,7 +241,7 @@ static int retrieve_flags_from_filename(enum Flags *flags, const char *file_name
 static int retrieve_email_id(char *id, const char *file_name)
 {
     id[MAX_FILE_NAME - 1] = 0;
-    char *after_id        = memccpy(id, file_name, ';', MAX_FILE_NAME - 2); //stops to copy as soons as ';' is found
+    char *after_id        = memccpy(id, file_name, ';', MAX_FILE_NAME - 2); //stops to copy as soon as ';' is found
     if (after_id == NULL) return -1;
     after_id[-1] = 0;
 
@@ -991,7 +991,7 @@ static int fetch_body_mime_retrieve_boundary(const char *email_content, string_t
     const char *boundary_start = strstr(email_content, "boundary=\"");
     if (!boundary_start) return -1;
 
-    char format[64];
+    char format[64] = {0};
     snprintf(format, 64, "boundary=\"%%%zu[^\"]\"", buffer->len - 1);
     if (sscanf(boundary_start, format, buffer->str) == 0) return -2;
 
@@ -1022,13 +1022,13 @@ static int fetch_body_mime_extract_mime_part(const string_t boundary, char **mim
 // PS: I hate this too...
 // Refactoring is left as an exercise for the reader :)
 static int fetch_body_mime_rec_retrieve_mime_part(const Session *session,
-                                                  const char *email_content,
-                                                  const size_t mime_part,
+                                                  const char * current_content,
+                                                  const size_t user_mime_part,
                                                   const string_t *mime_part_buffer,
                                                   const size_t current_rec_depth,
                                                   int *mime_part_counter)
 {
-    if (current_rec_depth >= MAX_NESTED_MIME || mime_part == 0) return -1;
+    if (current_rec_depth >= MAX_NESTED_MIME || user_mime_part == 0) return -1;
 
     char boundary[BUFFER_SIZE + 2] = "--"; //I think those are always leading...
     string_t boundary_str          = {
@@ -1036,25 +1036,26 @@ static int fetch_body_mime_rec_retrieve_mime_part(const Session *session,
         .len = BUFFER_SIZE + 1
     };
 
-    if (fetch_body_mime_retrieve_boundary(email_content, &boundary_str) < 0)
+    if (fetch_body_mime_retrieve_boundary(current_content, &boundary_str) < 0)
     {
-        if (*mime_part_counter == mime_part) // Found the mime part
+        if (*mime_part_counter == user_mime_part) // Found the mime part
         {
-            char *last_line_end = strrchr(email_content, '\n');
+            char *last_line_end = strrchr(current_content, '\n'); // Remove any unwanted chars...
             if (!last_line_end) return -2;
+            last_line_end++;
             *last_line_end = 0;
-            strncpy(mime_part_buffer->str, email_content, mime_part_buffer->len);
+            strncpy(mime_part_buffer->str, current_content, mime_part_buffer->len);
             return 0;
         }
         (*mime_part_counter)++; // Bottom level. No more nested mime parts.
         return -3;
     }
 
-    const char *header_end = strstr(email_content, "\r\n\r\n");
+    const char *header_end = strstr(current_content, "\r\n\r\n"); //TODO
     if (!header_end) return -4;
     const char *mime_part_end = header_end;
 
-    for (int mime_num = 1; mime_num <= mime_part; ++mime_num)
+    for (int mime_num = 1; mime_num <= user_mime_part; ++mime_num)
     {
         char mime_content[MAX_EMAIL_CONTENT_LEN] = {0};
         const string_t mime_content_str = {
@@ -1064,7 +1065,7 @@ static int fetch_body_mime_rec_retrieve_mime_part(const Session *session,
 
         if (fetch_body_mime_extract_mime_part(boundary_str, &mime_part_end, mime_content_str) < 0) return -5;
 
-        const int ret = fetch_body_mime_rec_retrieve_mime_part(session, mime_content, mime_part, mime_part_buffer,
+        const int ret = fetch_body_mime_rec_retrieve_mime_part(session, mime_content, user_mime_part, mime_part_buffer,
                                                                current_rec_depth + 1, mime_part_counter);
         if (ret == 0) return 0;
     }
