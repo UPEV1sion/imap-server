@@ -958,12 +958,12 @@ int fetch_body_handle_header_fields_not(const Session *session, Email *email, co
     return 0;
 }
 
-int fetch_body_text(const Session *session, Email *email, const size_t email_index, void *arg)
+int fetch_body_handle_text(const Session *session, Email *email, const size_t email_index, void *arg)
 {
     return 0;
 }
 
-static int fetch_body_mime_retrieve_boundary(const char *email_content, const string_t *buffer)
+static int fetch_body_mime_retrieve_boundary(const char *email_content, string_t *buffer)
 {
     // regex_t regex;
     // regmatch_t matches[2];
@@ -995,53 +995,84 @@ static int fetch_body_mime_retrieve_boundary(const char *email_content, const st
     snprintf(format, 64, "boundary=\"%%%zu[^\"]\"", buffer->len - 1);
     if (sscanf(boundary_start, format, buffer->str) == 0) return -2;
 
+    buffer->len = strlen(buffer->str);
+
     return 0;
 }
 
-// Somehow strtok_r fails with this task. So REGEX it is
-static int fetch_body_mime_retrieve_mime_part(const char *email_content, size_t mime_part,
-                                              const string_t *mime_part_buffer)
+static int fetch_body_mime_extract_mime_part(const string_t boundary, char **mime_part_end, const string_t buffer)
 {
+
+    const char *mime_part_start = strstr(*mime_part_end, boundary.str);
+    if (!mime_part_start) return -1;
+    mime_part_start = strstr(mime_part_start, "\r\n");
+    if (!mime_part_start) return -2;
+    mime_part_start += 2;
+    *mime_part_end = strstr(mime_part_start + boundary.len, boundary.str);
+    if (!*mime_part_end) return -3;
+
+    const ptrdiff_t mime_part_len            = *mime_part_end - mime_part_start;
+    if (mime_part_len >= buffer.len) return -4;
+    memcpy(buffer.str, mime_part_start, mime_part_len - 1);
+
+    return 0;
+}
+
+// Somehow strtok_r and REGEX fails with this task. So manual it is...
+// PS: I hate this too...
+// Refactoring is left as an exercise for the reader :)
+static int fetch_body_mime_rec_retrieve_mime_part(const Session *session,
+                                                  const char *email_content,
+                                                  const size_t mime_part,
+                                                  const string_t *mime_part_buffer,
+                                                  const size_t current_rec_depth,
+                                                  int *mime_part_counter)
+{
+    if (current_rec_depth >= MAX_NESTED_MIME || mime_part == 0) return -1;
+
     char boundary[BUFFER_SIZE + 2] = "--"; //I think those are always leading...
-    const string_t boundary_str    = {
+    string_t boundary_str          = {
         .str = boundary + 2,
         .len = BUFFER_SIZE + 1
     };
 
-    if (fetch_body_mime_retrieve_boundary(email_content, &boundary_str) < 0) return -1;
-
-    //FIXME...
-    char pattern[BUFFER_SIZE * 3];
-    snprintf(pattern, BUFFER_SIZE * 3, "%s([\\s\\S]+?)%s", boundary, boundary);
-
-    regex_t regex;
-    regmatch_t matches[2];
-    if (regcomp(&regex, pattern, REG_EXTENDED))
+    if (fetch_body_mime_retrieve_boundary(email_content, &boundary_str) < 0)
     {
-        fprintf(stderr, "Couldn't compile regex");
-        return -2;
-    }
-
-    while (regexec(&regex, email_content, 2, matches, 0) == 0)
-    {
-        if (matches[1].rm_so >= 1)
+        if (*mime_part_counter == mime_part) // Found the mime part
         {
-            const regoff_t mime_len = matches[1].rm_eo - matches[1].rm_so;
-            if (mime_len >= mime_part_buffer->len) continue;
-            strncpy(mime_part_buffer->str, email_content + matches[1].rm_so, mime_len);
-            mime_part_buffer->str[mime_len] = 0;
+            char *last_line_end = strrchr(email_content, '\n');
+            if (!last_line_end) return -2;
+            *last_line_end = 0;
+            strncpy(mime_part_buffer->str, email_content, mime_part_buffer->len);
+            return 0;
         }
-
-        if (mime_part <= 1) break;
-        mime_part--;
+        (*mime_part_counter)++; // Bottom level. No more nested mime parts.
+        return -3;
     }
 
-    regfree(&regex);
+    const char *header_end = strstr(email_content, "\r\n\r\n");
+    if (!header_end) return -4;
+    const char *mime_part_end = header_end;
 
-    return 0;
+    for (int mime_num = 1; mime_num <= mime_part; ++mime_num)
+    {
+        char mime_content[MAX_EMAIL_CONTENT_LEN] = {0};
+        const string_t mime_content_str = {
+            .str = mime_content,
+            .len = MAX_EMAIL_CONTENT_LEN - 1
+        };
+
+        if (fetch_body_mime_extract_mime_part(boundary_str, &mime_part_end, mime_content_str) < 0) return -5;
+
+        const int ret = fetch_body_mime_rec_retrieve_mime_part(session, mime_content, mime_part, mime_part_buffer,
+                                                               current_rec_depth + 1, mime_part_counter);
+        if (ret == 0) return 0;
+    }
+
+    return -6;
 }
 
-int fetch_body_mime(const Session *session, Email *email, const size_t email_index, void *arg)
+int fetch_body_handle_mime(const Session *session, Email *email, const size_t email_index, void *arg)
 {
     char filepath[BUFFER_SIZE];
     const string_t filepath_str = {
@@ -1062,7 +1093,12 @@ int fetch_body_mime(const Session *session, Email *email, const size_t email_ind
     // const size_t mime_part = *(size_t *) arg;
     ssize_t mime_part;
     if ((mime_part = parse_unsigned_number(arg, SIZE_MAX)) < 0) return -3;
-    if (fetch_body_mime_retrieve_mime_part(email_content.str, (size_t) mime_part, &mime_part_str) < 0) return -4;
+    if (fetch_body_mime_rec_retrieve_mime_part(session,
+        email_content.str,
+        (size_t) mime_part,
+        &mime_part_str,
+        0,
+        &(int){1}) < 0) return -4;
 
 
     char response_buffer[MAX_EMAIL_CONTENT_LEN * 2];
@@ -1104,17 +1140,6 @@ int fetch_handle_flags(const Session *session, Email *email, const size_t email_
 
     return retval;
 }
-
-// int fetch_handle_uid(const Session *session, Email *email, const size_t email_index, void *arg)
-// {
-//     (void) arg;
-//     int retval = 0;
-//     char buffer[BUFFER_SIZE];
-//     snprintf(buffer, BUFFER_SIZE, FETCH_UID_RESPONSE_STRING, email_index + 1, email->id); //TODO nope
-//     retval |= send_response(session, buffer);
-//
-//     return retval;
-// }
 
 static int fetch_select_fetch_mode(const Session *session, EmailContext *context, const char *data_item)
 {

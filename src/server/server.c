@@ -117,7 +117,6 @@ static int handle_input(char *input, Session *session)
 
     const char *tag     = tok[0];
     const char *command = tok[1];
-    puts(command);
     strncpy(session->current_tag, tag, MAX_TAG_SIZE);
     session->current_tag[MAX_TAG_SIZE - 1] = 0;
 
@@ -250,7 +249,7 @@ static void* accept_incoming(void *arg)
 
 static void init_server(const ServerConfig config)
 {
-    int *sock = malloc(sizeof(int));
+    int *sock = malloc(sizeof(int)); //TODO asserting leaks this...
     assertmsg((*sock = socket(AF_INET, SOCK_STREAM, 0)) != -1, "Couldn't create socket");
     int optval = 1;
     assertmsg(setsockopt(*sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof (int)) != -1, "Couldn't set options");
@@ -263,7 +262,6 @@ static void init_server(const ServerConfig config)
     assertmsg(bind(*sock, (struct sockaddr*) &server_addr, sizeof (struct sockaddr)) != -1, "Couldn't bind socket");
     assertmsg(listen(*sock, QUEUE_SIZE) != -1, "Couldn't set queue");
     assertmsg(pthread_create(&server_thread_id, NULL, accept_incoming, sock) == 0, "Couldn't create server thread");
-    // assertmsg(pthread_detach(server_thread_id) == 0, "Couldn't detach server thread");
 }
 
 void start_server(const ServerConfig config)

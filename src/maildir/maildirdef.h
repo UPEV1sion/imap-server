@@ -96,10 +96,7 @@ typedef struct
 #define FETCH_BODY_RESPONSE_STRING "* %zu FETCH (BODY[%s] {%zu}\r\n%s)"
 #define FETCH_BODY_FIELDS_RESPONSE_STRING "* %zu FETCH (BODY[HEADER.FIELDS (%s)] {%zu}\r\n%s)"
 #define FETCH_BODY_FIELDS_NOT_RESPONSE_STRING "* %zu FETCH (BODY[HEADER.FIELDS.NOT (%s)] {%zu}\r\n%s)"
-#define FETCH_UID_RESPONSE_STRING "* %zu FETCH (UID %s" //TODO ?
 #define FETCH_ALL_RESPONSE_STRING "* %zu FETCH (FLAGS (%s)\r\nINTERNALDATE \"%s\"\r\nRFC822.SIZE %u\r\nENVELOPE()"//TODO ?
-
-
 
 struct FetchMode
 {
@@ -110,15 +107,14 @@ struct FetchMode
 int fetch_handle_all(const Session *session, Email *email, size_t email_index, void *arg);
 int fetch_handle_envelope(const Session *session, Email *email, size_t email_index, void *arg); //TODO ?
 int fetch_handle_flags(const Session *session, Email *email, size_t email_index, void *arg);
-// int fetch_handle_uid(const Session *session, Email *email, size_t email_index, void *arg); //TODO Paul ?
 
 /*----------------FETCH:REGEX BODY ARG----------------*/
 int fetch_body_handle_all(const Session *session, Email *email, size_t email_index, void *arg);
 int fetch_body_handle_header(const Session *session, Email *email, size_t email_index, void *arg);
 int fetch_body_handle_header_fields(const Session *session, Email *email, size_t email_index, void *arg);
 int fetch_body_handle_header_fields_not(const Session *session, Email *email, size_t email_index, void *arg);
-int fetch_body_text(const Session *session, Email *email, size_t email_index, void *arg);
-int fetch_body_mime(const Session *session, Email *email, size_t email_index, void *arg);
+int fetch_body_handle_text(const Session *session, Email *email, size_t email_index, void *arg);
+int fetch_body_handle_mime(const Session *session, Email *email, size_t email_index, void *arg);
 
 const static struct FetchMode FETCH_DATA_ITEMS[] =
 {
@@ -127,11 +123,15 @@ const static struct FetchMode FETCH_DATA_ITEMS[] =
     {"BODY\\[HEADER[^.]\\]", fetch_body_handle_header},
     {"BODY\\[HEADER\\.FIELDS \\(([^()]*)\\)\\]", fetch_body_handle_header_fields},
     {"BODY\\[HEADER\\.FIELDS\\.NOT \\(([^()]*)\\)\\]", fetch_body_handle_header_fields_not},
-    {"BODY\\[TEXT\\]", fetch_body_text},
-    {"BODY\\[([0-9]+)\\]", fetch_body_mime}, // POSIX doesn't support \\d ?!?!
+    {"BODY\\[TEXT\\]", fetch_body_handle_text},
+    {"BODY\\[([0-9]+)\\]", fetch_body_handle_mime}, // POSIX doesn't support \\d ?!?!
     {"ENVELOPE", fetch_handle_envelope},
     {"FLAGS", fetch_handle_flags},
-    // {"UID", fetch_handle_uid}
 };
 
 #define FETCH_BODY_REGEX_MIME_PART "boundary=\"([^\"]+)\""
+
+enum
+{
+    MAX_NESTED_MIME = 5
+};
