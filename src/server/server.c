@@ -50,7 +50,6 @@ enum
     QUEUE_SIZE = 5,
 };
 
-
 static int send_greet(const Session *session)
 {
     char buffer[BUFFER_SIZE];

@@ -89,11 +89,11 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
         return -2;
     }
     char *cursor = input;
-    size_t i        = 0;
+    size_t i     = 0;
     while (regexec(&regex, cursor, 1, matches, 0) == 0)
     {
         cursor[matches[0].rm_eo] = 0;
-        tok[i++] = cursor + matches[0].rm_so;
+        tok[i++]                 = cursor + matches[0].rm_so;
         if (i >= MAX_TOK) break;
         cursor += matches[0].rm_eo + 1;
     }
@@ -102,13 +102,13 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     return 0;
 }
 
-char* read_whole_file(const char *filename)
+string_t read_whole_file(const char *filename)
 {
     FILE *f;
     if ((f = fopen(filename, "r")) == NULL)
     {
         perror("fopen");
-        return NULL;
+        return STRING_T_ERROR_DUMMY;
     }
 
     fseek(f, 0, SEEK_END);
@@ -118,18 +118,23 @@ char* read_whole_file(const char *filename)
     if (buffer == NULL)
     {
         perror("malloc");
-        return NULL;
+        return STRING_T_ERROR_DUMMY;
     }
     if (fread(buffer, sizeof(char), size, f) != size)
     {
         fprintf(stderr, "fread failed");
         free(buffer);
         fclose(f);
-        return NULL;
+        return STRING_T_ERROR_DUMMY;
     }
     buffer[size] = 0;
 
     fclose(f);
 
-    return buffer;
+    const string_t ret = {
+        .str = buffer,
+        .len = size
+    };
+
+    return ret;
 }

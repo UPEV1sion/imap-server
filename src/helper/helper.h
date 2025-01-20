@@ -28,7 +28,15 @@ enum
     }                            \
 } while(0)
 
+typedef struct
+{
+    char *str;
+    size_t len;
+} string_t;
+
+const static string_t STRING_T_ERROR_DUMMY = {.str = NULL, .len = 0};
+
 long long parse_unsigned_number(const char *str, size_t upper_bound);
 char* parse_email_id(char *email);
 int tokenize_string(char *tok[MAX_TOK], char *input);
-char *read_whole_file(const char *filename);
+string_t read_whole_file(const char *filename);

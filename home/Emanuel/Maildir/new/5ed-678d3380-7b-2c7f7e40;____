@@ -1,0 +1,50 @@
+Return-Path: <lea.rutzer@hs-weingarten.de>
+X-Original-To: es-235879@mbox01.hs-weingarten.de
+Delivered-To: es-235879@mbox01.hs-weingarten.de
+Received: from ex-mg01.hs-weingarten.de (ex-mg01.hs-weingarten.de [141.69.1.8])
+	by mbox01.hs-weingarten.de (Postfix) with ESMTPS id 8FAD7147B05B
+	for <es-235879@mbox01.hs-weingarten.de>; Sun, 19 Jan 2025 18:15:55 +0100 (CET)
+Received: from mailproxy3.hs-weingarten.de ([141.69.46.97]:55396)
+	by ex-mg01.hs-weingarten.de with esmtp (Exim Mail Transfer Agent)
+	(envelope-from <lea.rutzer@hs-weingarten.de>)
+	id 1tZYtt-00Cpsl-Bc; Sun, 19 Jan 2025 18:15:55 +0100
+Received: from webmail-mob.hs-weingarten.de (webmail.rwu.de [141.69.5.120])
+	by mailproxy3.hs-weingarten.de (Postfix) with ESMTP id C397C25421;
+	Sun, 19 Jan 2025 18:15:54 +0100 (CET)
+From: "Lea Rutzer" <lea.rutzer@hs-weingarten.de>
+Cc: e.schaeffer@nc-online.de
+To: =?utf-8?q?Emanuel_Sch=C3=A4ffer?= <emanuel.schaeffer@hs-weingarten.de>
+User-Agent: SOGoMail 5.11.1
+MIME-Version: 1.0
+Date: Sun, 19 Jan 2025 18:15:54 +0100
+Message-ID: <5ed-678d3380-7b-2c7f7e40@139166818>
+X-Forward: 93.235.111.38
+Content-Type: multipart/alternative; boundary="----=_=-_OpenGroupware_org_NGMime-1517-1737306954.883731-78------"
+
+------=_=-_OpenGroupware_org_NGMime-1517-1737306954.883731-78------
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+Content-Length: 221
+
+
+Hallo,=C2=A0
+=C2=A0
+nun ist es soweit und der IMAP-Sever ist so gut wie fertig!=C2=A0
+Probieren Sie ihn direkt aus!
+Ich empfehle unbedingt die Fetch-Funktion zu testen.=C2=A0
+Viel Spa=C3=9F damit :D=C2=A0
+=C2=A0
+LG=C2=A0
+
+------=_=-_OpenGroupware_org_NGMime-1517-1737306954.883731-78------
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+Content-Length: 291
+
+<html><p>Hallo,&nbsp;</p><p>&nbsp;</p><p>nun ist es soweit und der IMAP=
+-Sever ist so gut wie fertig!&nbsp;</p><p>Probieren Sie ihn direkt aus!=
+</p><p>Ich empfehle unbedingt die Fetch-Funktion zu testen.&nbsp;</p><p=
+>Viel Spa=C3=9F damit :D&nbsp;</p><p>&nbsp;</p><p>LG&nbsp;</p></html>
+
+------=_=-_OpenGroupware_org_NGMime-1517-1737306954.883731-78--------
+
