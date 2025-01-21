@@ -84,7 +84,7 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     regex_t regex;
     regmatch_t matches[1];
 
-    if (regcomp(&regex, "\\(.*?\\)|(\".*?\")|\\S+", REG_EXTENDED))
+    if (regcomp(&regex, "\\(.*?\\)|(\"[^\"]*?\")|\\S+", REG_EXTENDED))
     {
         fprintf(stderr, "Regex compilation failed!");
         return -2;

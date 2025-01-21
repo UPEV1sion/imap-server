@@ -12,5 +12,5 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
 int maildir_expunge(const Session *session);
 int maildir_select(Session *session, const char *dir);
 int maildir_fetch(const Session *session, char *message_set, const char *data_item);
-int maildir_search(const Session *session, char *search_tokens[MAX_TOK]);
+int maildir_search(const Session *session, char **search_tokens);
 void cleanup_maildir(void);

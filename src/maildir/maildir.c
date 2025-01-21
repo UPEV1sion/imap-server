@@ -338,28 +338,16 @@ static void construct_flag_str(const Email *email, char *buffer)
 {
     for (int i = 0; i < FLAG_COUNT; ++i)
     {
-        const enum Flags flag = (1 << i);
+        const enum EmailFlags flag = (1 << i);
         if (email->flags & flag)
         {
-            buffer[i] = STORE_FLAGS[flag].short_flag;
+            buffer[i] = MAIL_FLAGS[flag].short_flag;
         }
         else
         {
             buffer[i] = '_';
         }
     }
-}
-
-static int construct_mail_path(const string_t buffer, const Email *email, const char *username)
-{
-    char flag_buffer[FLAG_COUNT + 1] = {0};
-    construct_flag_str(email, flag_buffer);
-    return snprintf(buffer.str, buffer.len, FORMAT_STR_MAILDIR,
-                    FILE_PATH_MAILDIR,
-                    username,
-                    email->dir,
-                    email->id,
-                    flag_buffer);
 }
 
 static int transfer_email_context(const EmailContext *old_context, const EmailContext *new_context,
@@ -1270,7 +1258,7 @@ static int maildir_search_handle_headers(const Session *session, const EmailCont
     return 0;
 }
 
-static int maildir_search_handle_body(const Session *session, const EmailContext *context, const char *element)
+static int maildir_search_handle_body(const Session *session, const EmailContext *context, char *element)
 {
     if (!element) return -1;
 
@@ -1302,7 +1290,7 @@ static int maildir_search_handle_body(const Session *session, const EmailContext
     return 0;
 }
 
-static int maildir_search_handle_complete_email(const Session *session, const EmailContext *context, const char *element)
+static int maildir_search_handle_complete_email(const Session *session, const EmailContext *context, char *element)
 {
     if (!element) return -1;
 
@@ -1333,11 +1321,11 @@ static int maildir_search_handle_complete_email(const Session *session, const Em
     return 0;
 }
 
-static int maildir_search_select_search_mode(const Session *session, const EmailContext *context, char *user_tokens[MAX_TOK])
+static int maildir_search_select_search_mode(const Session *session, const EmailContext *context, char **user_tokens)
 {
     int retval = 0;
 
-    for (int i = 0; i < MAX_TOK && user_tokens[i]; ++i)
+    for (int i = 0; i < MAX_TOK - 2 && user_tokens[i]; ++i)
     {
         for (int token_num = 0; token_num < sizeof SEARCH_TOKENS / sizeof SEARCH_TOKENS[0]; ++token_num) // Jep O^2 here we go again...
         {
@@ -1376,7 +1364,7 @@ static int maildir_search_select_search_mode(const Session *session, const Email
     return retval;
 }
 
-int maildir_search(const Session *session, char *search_tokens[MAX_TOK])
+int maildir_search(const Session *session, char **search_tokens)
 {
     lock_mutex(-1);
     int retval = 0;
