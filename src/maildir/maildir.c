@@ -333,6 +333,35 @@ static int retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
     return mail_count;
 }
 
+
+static void construct_flag_str(const Email *email, char *buffer)
+{
+    for (int i = 0; i < FLAG_COUNT; ++i)
+    {
+        const enum Flags flag = (1 << i);
+        if (email->flags & flag)
+        {
+            buffer[i] = STORE_FLAGS[flag].short_flag;
+        }
+        else
+        {
+            buffer[i] = '_';
+        }
+    }
+}
+
+static int construct_mail_path(const string_t buffer, const Email *email, const char *username)
+{
+    char flag_buffer[FLAG_COUNT + 1] = {0};
+    construct_flag_str(email, flag_buffer);
+    return snprintf(buffer.str, buffer.len, FORMAT_STR_MAILDIR,
+                    FILE_PATH_MAILDIR,
+                    username,
+                    email->dir,
+                    email->id,
+                    flag_buffer);
+}
+
 static int transfer_email_context(const EmailContext *old_context, const EmailContext *new_context,
                                   const char *username)
 {
