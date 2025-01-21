@@ -14,7 +14,9 @@ add_executable(IMAP_Server src/main.c
         src/helper/helper.h
         src/maildir/maildirdef.h
         src/server/session_pool.c
-        src/server/session_pool.h)
+        src/server/session_pool.h
+        src/helper/maildir_helper.c
+        src/helper/maildir_helper.h)
 
 set(FILE_PATH_MAILDIR "${CMAKE_SOURCE_DIR}/home")
 add_definitions(-DFILE_PATH_MAILDIR="${FILE_PATH_MAILDIR}")

@@ -159,7 +159,7 @@ static int handle_input(char *input, Session *session)
     }
     if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
     {
-        return maildir_search(session, tok);
+        return maildir_search(session, tok + 2);
     }
     if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
     {

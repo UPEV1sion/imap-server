@@ -40,3 +40,4 @@ long long parse_unsigned_number(const char *str, size_t upper_bound);
 char* parse_email_id(char *email);
 int tokenize_string(char *tok[MAX_TOK], char *input);
 string_t read_whole_file(const char *filename);
+char* strcasestr(const char *haystack, const char *needle);

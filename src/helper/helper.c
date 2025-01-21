@@ -5,6 +5,7 @@
 #include "helper.h"
 
 #include <assert.h>
+#include <ctype.h>
 #include <errno.h>
 #include <regex.h>
 #include <stdlib.h>
@@ -83,7 +84,7 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     regex_t regex;
     regmatch_t matches[1];
 
-    if (regcomp(&regex, "\\(.*?\\)|\\S+", REG_EXTENDED))
+    if (regcomp(&regex, "\\(.*?\\)|(\".*?\")|\\S+", REG_EXTENDED))
     {
         fprintf(stderr, "Regex compilation failed!");
         return -2;
@@ -138,3 +139,31 @@ string_t read_whole_file(const char *filename)
 
     return ret;
 }
+
+/**
+ * @brief The new standard C function :)
+ * @param haystack
+ * @param needle
+ * @return
+ */
+char* strcasestr(const char *restrict haystack, const char *restrict needle)
+{
+    if (*needle == 0) return (char *) haystack;
+
+    for (; *haystack; ++haystack)
+    {
+        const char *h = haystack;
+        const char *n = needle;
+
+        while (*h && *n && (tolower(*h) == tolower(*n)))
+        {
+            h++;
+            n++;
+        }
+
+        if (*n == 0) return (char *) haystack;
+    }
+
+    return NULL;
+}
+

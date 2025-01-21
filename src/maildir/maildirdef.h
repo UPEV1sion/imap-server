@@ -4,10 +4,14 @@
 // Created by escha on 13.01.25.
 //
 
+#include "maildir.h"
+
 enum
 {
     DIR_NAME_LEN          = 3,
     FLAG_COUNT            = 4,
+    MAX_REC_DEPTH         = 5,
+    SEARCH_MAX_ARG_COUNT  = 5,
     MAX_FILE_NAME         = 256,
     MAX_EMAILS_PER_DIR    = 512,
     RESPONSE_BUFFER_SIZE  = 2048,
@@ -17,7 +21,7 @@ enum
 #define MAILDIR_ROOT "Maildir"
 #define FORMAT_STR_MAILDIR "%s/%s/"MAILDIR_ROOT"/%s/%s;%s"
 
-const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"};
+const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"}; //TODO relevant folders...
 
 
 /*----------------SELECT----------------*/
@@ -38,11 +42,12 @@ enum TraversalAttributes
 #define LIST_RESPONSE_STRING "* LIST (%s) \"/\" INBOX%s"
 
 
-/*----------------STORE----------------*/
+/*----------------STORE/SEARCH----------------*/
 struct Flag
 {
     char short_flag;
-    char *long_flag;
+    char *long_store_flag;
+    char *long_search_flag;
 };
 
 #define STORE_ADD_FLAGS "+FLAGS"
@@ -51,12 +56,8 @@ struct Flag
 
 
 /*----------------STORE/FETCH:Flags----------------*/
-#define FLAG_ANSWERED_STR "\\Answered"
-#define FLAG_DELETE_STR "\\Deleted"
-#define FLAG_FLAGGED_STR "\\Flagged"
-#define FLAG_SEEN_STR "\\Seen"
 
-enum Flags
+enum EmailFlags
 {
     FLAG_ANSWERED = (1 << 0),
     FLAG_FLAGGED  = (1 << 1),
@@ -64,11 +65,11 @@ enum Flags
     FLAG_DELETE   = (1 << 3),
 };
 
-static const struct Flag STORE_FLAGS[] = {
-    [FLAG_ANSWERED] = {'A', FLAG_ANSWERED_STR},
-    [FLAG_FLAGGED] = {'F', FLAG_FLAGGED_STR},
-    [FLAG_SEEN] = {'S', FLAG_SEEN_STR},
-    [FLAG_DELETE] = {'T', FLAG_DELETE_STR}
+static const struct Flag MAIL_FLAGS[] = {
+    [FLAG_ANSWERED] = {'A', "\\Answered", "ANSWERED"},
+    [FLAG_FLAGGED] = {'F', "\\Flagged", "FLAGGED"},
+    [FLAG_SEEN] = {'S', "\\Seen", "SEEN"},
+    [FLAG_DELETE] = {'T', "\\Deleted", "DELETED"}
 };
 
 typedef struct
@@ -76,7 +77,7 @@ typedef struct
     char dir[DIR_NAME_LEN + 1];
     char id[MAX_FILE_NAME];
     time_t timestamp;
-    enum Flags flags;
+    enum EmailFlags flags;
 } Email;
 
 typedef struct
@@ -86,17 +87,13 @@ typedef struct
     size_t message_count;
 } EmailContext;
 
-
-/*----------------SEARCH:Criteria----------------*/
-//TODO Paul: ALL, ANSWERED, DELETED, FLAGGED, SEEN
-
-
 /*----------------FETCH----------------*/
 #define FETCH_FLAGS_RESPONSE_STRING "* %zu FETCH (FLAGS (%s))"
 #define FETCH_BODY_RESPONSE_STRING "* %zu FETCH (BODY[%s] {%zu}\r\n%s)"
 #define FETCH_BODY_FIELDS_RESPONSE_STRING "* %zu FETCH (BODY[HEADER.FIELDS (%s)] {%zu}\r\n%s)"
 #define FETCH_BODY_FIELDS_NOT_RESPONSE_STRING "* %zu FETCH (BODY[HEADER.FIELDS.NOT (%s)] {%zu}\r\n%s)"
 #define FETCH_ALL_RESPONSE_STRING "* %zu FETCH (FLAGS (%s)\r\nINTERNALDATE \"%s\"\r\nRFC822.SIZE %u\r\nENVELOPE()"//TODO ?
+
 
 struct FetchMode
 {
@@ -131,7 +128,43 @@ const static struct FetchMode FETCH_DATA_ITEMS[] =
 
 #define FETCH_BODY_REGEX_MIME_PART "boundary=\"([^\"]+)\""
 
-enum
+/*----------------SEARCH:Criteria----------------*/
+
+#define SEARCH_RESPONSE_STRING "* SEARCH"
+
+enum TokenClass
 {
-    MAX_NESTED_MIME = 5
+    NEGATION       = 0,
+    ALL            = 1, //All Messages regardless of flag and content
+    EMAIL_FLAG     = 2,
+    EMAIL_HEADER   = 3,
+    EMAIL_BODY     = 4,
+    EMAIL_COMPLETE = 5,
+};
+
+struct SearchToken
+{
+    enum TokenClass class;
+    char *token;
+    int num_arguments;
+};
+
+const static struct SearchToken SEARCH_TOKENS[] = {
+    // {NEGATION, "NOT", -1}, // Look ahead... TODO not so trivial :)
+    {ALL, "ALL", 0},
+    {EMAIL_FLAG, "ANSWERED", 0}, // I know regex (...|...) but that would escalate I think...
+    {EMAIL_FLAG, "UNANSWERED", 0},
+    {EMAIL_FLAG, "DELETED", 0},
+    {EMAIL_FLAG, "UNDELETED", 0},
+    {EMAIL_FLAG, "FLAGGED", 0},
+    {EMAIL_FLAG, "UNFLAGGED", 0},
+    {EMAIL_FLAG, "SEEN", 0},
+    {EMAIL_FLAG, "UNSEEN", 0},
+    {EMAIL_HEADER, "BCC", 1},
+    {EMAIL_HEADER, "CC", 1},
+    {EMAIL_HEADER, "FROM", 1},
+    {EMAIL_HEADER, "TO", 1},
+    {EMAIL_HEADER, "SUBJECT", 1},
+    {EMAIL_BODY, "BODY", 1},
+    {EMAIL_COMPLETE, "TEXT", 1},
 };
