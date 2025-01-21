@@ -85,6 +85,7 @@ typedef struct
     Email emails[MAX_EMAILS_PER_DIR];
     size_t message_nums[MAX_EMAILS_PER_DIR]; //TODO maybe 0 offset...
     size_t message_count;
+    char username[MAX_USER_LEN];
 } EmailContext;
 
 /*----------------FETCH----------------*/

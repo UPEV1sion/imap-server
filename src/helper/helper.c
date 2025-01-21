@@ -82,21 +82,30 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     // }
 
     regex_t regex;
-    regmatch_t matches[1];
+    regmatch_t matches[2];
 
-    if (regcomp(&regex, "\\(.*?\\)|(\"[^\"]*?\")|\\S+", REG_EXTENDED))
+    if (regcomp(&regex, "[\"(]([^\")]*?)[\")]|\\S+", REG_EXTENDED)) //Match anything enclosed in "" or (); or split at space
     {
         fprintf(stderr, "Regex compilation failed!");
         return -2;
     }
-    char *cursor = input;
-    size_t i     = 0;
-    while (regexec(&regex, cursor, 1, matches, 0) == 0)
+    size_t i = 0;
+    while (regexec(&regex, input, 2, matches, 0) == 0)
     {
-        cursor[matches[0].rm_eo] = 0;
-        tok[i++]                 = cursor + matches[0].rm_so;
-        if (i >= MAX_TOK) break;
-        cursor += matches[0].rm_eo + 1;
+        if (matches[1].rm_so >= 0) // for the content of "" and () part
+        {
+            input[matches[1].rm_eo] = 0;
+            tok[i++]                = input + matches[1].rm_so;
+            if (i >= MAX_TOK) break;
+            input += matches[1].rm_eo + 2;
+        }
+        else
+        {
+            input[matches[0].rm_eo] = 0;
+            tok[i++]                = input + matches[0].rm_so;
+            if (i >= MAX_TOK) break;
+            input += matches[0].rm_eo + 1;
+        }
     }
     regfree(&regex);
 
@@ -166,4 +175,3 @@ char* strcasestr(const char *restrict haystack, const char *restrict needle)
 
     return NULL;
 }
-

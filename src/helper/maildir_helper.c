@@ -51,7 +51,7 @@ string_t read_email_body(const Email *email, const char *username)
         return STRING_T_ERROR_DUMMY;
     }
 
-    const size_t body_len = strlen(email_content.str);
+    const size_t body_len = strlen(header_end);
 
     char *body_ptr = malloc(body_len + 1);
     if (!body_ptr)
@@ -60,7 +60,7 @@ string_t read_email_body(const Email *email, const char *username)
         return STRING_T_ERROR_DUMMY;
     }
 
-    memcpy(body_ptr, email_content.str, body_len);
+    memcpy(body_ptr, header_end, body_len);
     free(email_content.str);
 
     body_ptr[body_len] = 0;
