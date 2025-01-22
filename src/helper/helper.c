@@ -112,10 +112,10 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     return 0;
 }
 
-string_t read_whole_file(const char *filename)
+string_t read_whole_file(const char *filepath)
 {
     FILE *f;
-    if ((f = fopen(filename, "r")) == NULL)
+    if ((f = fopen(filepath, "r")) == NULL)
     {
         perror("fopen");
         return STRING_T_ERROR_DUMMY;

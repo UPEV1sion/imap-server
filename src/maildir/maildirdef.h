@@ -19,7 +19,7 @@ enum
 };
 
 #define MAILDIR_ROOT "Maildir"
-#define FORMAT_STR_MAILDIR "%s/%s/"MAILDIR_ROOT"/%s/%s;%s"
+#define FORMAT_STR_MAILDIR "%s/%s/%s;%s"
 
 const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"}; //TODO relevant folders...
 
@@ -86,6 +86,7 @@ typedef struct
     size_t message_nums[MAX_EMAILS_PER_DIR]; //TODO maybe 0 offset...
     size_t message_count;
     char username[MAX_USER_LEN];
+    char path[BUFFER_SIZE];
 } EmailContext;
 
 /*----------------FETCH----------------*/

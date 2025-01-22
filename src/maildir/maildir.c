@@ -30,7 +30,7 @@ if (pthread_mutex_unlock(&mutex) != 0) { \
     return (retval);                     \
 }}while(0)
 
-static void iterate_message_set(
+static int iterate_message_set(
     const Session *session,
     EmailContext *context,
     int (*function_ptr)(const Session *, Email *, size_t, void *),
@@ -40,8 +40,10 @@ static void iterate_message_set(
     {
         const size_t email_index = context->message_nums[i] - 1;
         Email *current_email     = context->emails + email_index;
-        function_ptr(session, current_email, email_index, function_param);
+        if (function_ptr(session, current_email, email_index, function_param) < 0) return -1;
     }
+
+    return 0;
 }
 
 
@@ -153,11 +155,7 @@ static int list_select_traversal_mode(const Session *session, const char *path, 
 
 int maildir_list(const Session *session, const char *reference, const char *pattern)
 {
-    if (!reference || !pattern)
-    {
-        fprintf(stderr, "Invalid parameters!");
-        return -1;
-    }
+    if (!reference || !pattern) return -1;
 
     char path[BUFFER_SIZE];
     snprintf(path, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, session->username);
@@ -170,7 +168,9 @@ int maildir_list(const Session *session, const char *reference, const char *patt
 
 int maildir_create(const Session *session, const char *name)
 {
-    lock_mutex(-1);
+    if (!name) return -1;
+
+    lock_mutex(-2);
     int ret = 0;
 
     char user_root[BUFFER_SIZE], user_maildir[BUFFER_SIZE];
@@ -189,7 +189,7 @@ int maildir_create(const Session *session, const char *name)
     if (closedir(dir) < 0)
     {
         fprintf(stderr, "Couldn't close dir");
-        ret = -2;
+        ret = -3;
         goto END;
     }
 
@@ -199,10 +199,10 @@ int maildir_create(const Session *session, const char *name)
     ret |= mkdir(new_buf, 0700);
     ret |= mkdir(tmp_buf, 0700); // track if any of the mkdir calls fails
 
-    if (complete_command(session, "", "CREATE") < 0) ret = -3;
+    if (complete_command(session, "", "CREATE") < 0) ret = -4;
 
 END:
-    unlock_mutex(-4);
+    unlock_mutex(-5);
 
     return ret;
 }
@@ -472,9 +472,8 @@ static int store_replace_bit_flags(const Session *session, Email *email, const s
     return 0;
 }
 
-static int store_parse_user_flags(enum EmailFlags *flag_buffer, const char *flag_string)
+static void store_parse_user_flags(enum EmailFlags *flag_buffer, const char *flag_string)
 {
-    if (!flag_string) return -1;
 
     for (int i = 0; i < FLAG_COUNT; ++i)
     {
@@ -484,8 +483,6 @@ static int store_parse_user_flags(enum EmailFlags *flag_buffer, const char *flag
             *flag_buffer |= flag;
         }
     }
-
-    return 0;
 }
 
 static int store_set_mail_directory(const Session *session, Email *email, const size_t i, void *arg)
@@ -509,21 +506,23 @@ static int store_handle_flag_input(const Session *session, const char *flag_acti
                                    const char *flag_string)
 {
     enum EmailFlags user_flags = 0;
-    if (store_parse_user_flags(&user_flags, flag_string) < 0) return -1;
+    store_parse_user_flags(&user_flags, flag_string);
 
     if (strncmp(flag_action, STORE_ADD_FLAGS, sizeof(STORE_ADD_FLAGS) - 1) == 0)
     {
-        iterate_message_set(session, email_context, store_add_bit_flags, &user_flags);
+        if (iterate_message_set(session, email_context, store_add_bit_flags, &user_flags) < 0) return -1;
     }
     else if (strncmp(flag_action, STORE_REMOVE_FLAGS, sizeof(STORE_REMOVE_FLAGS) - 1) == 0)
     {
-        iterate_message_set(session, email_context, store_remove_bit_flags, &user_flags);
+        if (iterate_message_set(session, email_context, store_remove_bit_flags, &user_flags) < 0) return -2;
     }
     else if (strncmp(flag_action, STORE_REPLACE_FLAGS, sizeof(STORE_REPLACE_FLAGS) - 1) == 0)
     {
-        iterate_message_set(session, email_context, store_replace_bit_flags, &user_flags);
+        if (iterate_message_set(session, email_context, store_replace_bit_flags, &user_flags) < 0) return -3;
     }
-    iterate_message_set(session, email_context, store_set_mail_directory, NULL);
+
+    if (iterate_message_set(session, email_context, store_set_mail_directory, NULL) < 0) return -4;
+
     return 0;
 }
 
@@ -543,6 +542,9 @@ static int build_mail_context(EmailContext *context, char *message_set, const Se
     strncpy(context->username, session->username, MAX_USER_LEN);
     context->username[MAX_USER_LEN - 1] = 0;
 
+    strncpy(context->path, session->current_path, BUFFER_SIZE);
+    context->path[BUFFER_SIZE - 1] = 0;
+
     qsort(context->emails, mail_count, sizeof(Email), email_comp);
 
     return mail_count;
@@ -550,7 +552,9 @@ static int build_mail_context(EmailContext *context, char *message_set, const Se
 
 int maildir_store(const Session *session, char *message_set, const char *flag_action, const char *flags)
 {
-    lock_mutex(-1);
+    if (!message_set || !flag_action || !flags) return -1;
+
+    lock_mutex(-2);
 
     int retval               = 0;
     EmailContext old_context = {0};
@@ -558,7 +562,7 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
 
     if (build_mail_context(&old_context, message_set, session) < 0)
     {
-        retval = -2;
+        retval = -3;
         goto END;
     }
 
@@ -567,15 +571,16 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
 
     if (store_handle_flag_input(session, flag_action, &new_context, flags) < 0)
     {
-        retval = -3;
+        retval = -4;
         goto END;
     }
+
     retval = transfer_email_context(&old_context, &new_context, session->username);
 
-    if (complete_command(session, "", "STORE") < 0) retval = -4;
+    if (complete_command(session, "", "STORE") < 0) retval = -5;
 
 END:
-    unlock_mutex(-5);
+    unlock_mutex(-6);
 
 
     return retval;
@@ -658,8 +663,6 @@ static int maildir_select_select_inbox(Session *session, const char *dir)
 {
     if (strncmp(STANDARD_INBOX, dir, sizeof(STANDARD_INBOX) - 1) != 0) return -1;
 
-    session->selected_state = true;
-
     char *subfolder_start = strchr(dir, '/');
     if (!subfolder_start)
     {
@@ -670,6 +673,18 @@ static int maildir_select_select_inbox(Session *session, const char *dir)
         snprintf(session->current_path, BUFFER_SIZE, "%s/%s/Maildir%s", FILE_PATH_MAILDIR, session->username,
                  subfolder_start);
     }
+
+    DIR *directory;
+    if ((directory = opendir(session->current_path)))
+    {
+        session->selected_state = true;
+    }
+    else
+    {
+        return -2;
+    }
+
+    closedir(directory);
 
     return 0;
 }
@@ -720,10 +735,12 @@ static void email_bitflags_to_string(char *buffer, const enum EmailFlags flags)
 
 int maildir_select(Session *session, const char *dir)
 {
-    if (maildir_select_select_inbox(session, dir) < 0) return -1;
+    if (!dir) return -1;
+
+    if (maildir_select_select_inbox(session, dir) < 0) return -2;
 
     EmailContext context = {0};
-    if (build_mail_context(&context, "*", session) < 0) return -2;
+    if (build_mail_context(&context, "*", session) < 0) return -3;
 
     size_t unseen_count = 0;
     iterate_message_set(session, &context, maildir_select_count_unseen_emails, &unseen_count);
@@ -740,8 +757,8 @@ int maildir_select(Session *session, const char *dir)
              unseen_count,
              flags_response_buffer);
 
-    if (send_response(session, response_buffer) < 0) return -3;
-    if (complete_command(session, "[READ-WRITE] ", "SELECT") < 0) return -4;
+    if (send_response(session, response_buffer) < 0) return -4;
+    if (complete_command(session, "[READ-WRITE] ", "SELECT") < 0) return -5;
 
     return 0;
 }
@@ -749,7 +766,7 @@ int maildir_select(Session *session, const char *dir)
 int fetch_body_handle_all(const Session *session, Email *email, size_t email_index, void *arg)
 {
     string_t email_content;
-    if ((email_content = read_whole_email(email, session->username)).str == NULL) return -1;
+    if ((email_content = read_whole_email(email, session->current_path)).str == NULL) return -1;
 
     char response_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
     snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN, FETCH_BODY_RESPONSE_STRING,
@@ -771,7 +788,7 @@ int fetch_body_handle_header(const Session *session, Email *email, const size_t 
     char response_buffer[MAX_EMAIL_CONTENT_LEN];
 
     string_t email_content;
-    if ((email_content = read_email_headers(email, session->username)).str == NULL) return -1;
+    if ((email_content = read_email_headers(email, session->current_path)).str == NULL) return -1;
 
     snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN, FETCH_BODY_RESPONSE_STRING,
              email_index + 1,
@@ -851,7 +868,7 @@ static int fetch_process_email_headers(
 int fetch_body_handle_header_fields(const Session *session, Email *email, const size_t email_index, void *arg)
 {
     string_t header_content;
-    if ((header_content = read_email_headers(email, session->username)).str == NULL) return -2;
+    if ((header_content = read_email_headers(email, session->current_path)).str == NULL) return -2;
 
     char response_headers[MAX_EMAIL_CONTENT_LEN];
     string_t response_buffer_str = {
@@ -888,7 +905,7 @@ int fetch_body_handle_header_fields_not(const Session *session, Email *email, co
     fetch_parse_user_args(arg_copy, user_arg_tok);
 
     string_t header_content;
-    if ((header_content = read_email_headers(email, session->username)).str == NULL) return -2;
+    if ((header_content = read_email_headers(email, session->current_path)).str == NULL) return -2;
 
     char response_headers[MAX_EMAIL_CONTENT_LEN];
     string_t response_headers_str = {
@@ -1032,7 +1049,7 @@ static int fetch_body_mime_rec_retrieve_mime_part(const Session *session,
 int fetch_body_handle_mime(const Session *session, Email *email, const size_t email_index, void *arg)
 {
     string_t email_content;
-    if ((email_content = read_whole_email(email, session->username)).str == NULL) return -2;
+    if ((email_content = read_whole_email(email, session->current_path)).str == NULL) return -2;
 
     char mime_part_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
     const string_t mime_part_str                 = {
@@ -1128,38 +1145,45 @@ static int fetch_select_fetch_mode(const Session *session, EmailContext *context
 
 int maildir_fetch(const Session *session, char *message_set, const char *data_item)
 {
-    lock_mutex(-1);
+    if (!message_set || !data_item) return -1;
+
+    lock_mutex(-2);
     int retval           = 0;
     EmailContext context = {0};
     if (build_mail_context(&context, message_set, session) < 0)
-    {
-        retval = -2;
-        goto END;
-    }
-
-    if (fetch_select_fetch_mode(session, &context, data_item) < 0)
     {
         retval = -3;
         goto END;
     }
 
-    if (complete_command(session, "", "FETCH") < 0) retval = -4;
+    if (fetch_select_fetch_mode(session, &context, data_item) < 0)
+    {
+        retval = -4;
+        goto END;
+    }
+
+    if (complete_command(session, "", "FETCH") < 0) retval = -5;
 
 END:
-    unlock_mutex(-5);
+    unlock_mutex(-6);
 
     return retval;
 }
 
-static enum EmailFlags get_bitflag_from_search_token(const char *search_token)
+static enum EmailFlags get_bitflag_from_search_token(const char *search_token, bool *negated)
 {
-    bool negated = false;
-    if (strncmp(search_token, "UN", 2) == 0) negated = true;
+    *negated = false;
+
+    if (strncmp(search_token, "UN", 2) == 0)
+    {
+        search_token += 2;
+        *negated = true;
+    }
 
     for (int i = 0; i < FLAG_COUNT; ++i)
     {
         const enum EmailFlags flag = (1 << i);
-        if (strcmp(search_token, MAIL_FLAGS[flag].long_search_flag) == 0) return negated ? flag : ~flag;
+        if (strcmp(search_token, MAIL_FLAGS[flag].long_search_flag) == 0) return flag;
     }
 
     return 0;
@@ -1172,13 +1196,15 @@ static int maildir_search_transform_context_flags(EmailContext *context, const c
     size_t new_message_nums[MAX_EMAILS_PER_DIR];
     size_t new_message_count = 0;
 
-    const enum EmailFlags user_flag = get_bitflag_from_search_token(flag);
+    bool negated = false;
+    const enum EmailFlags user_flag = get_bitflag_from_search_token(flag, &negated);
+    if (user_flag == 0) return -2;
 
     for (size_t i = 0; i < context->message_count; ++i)
     {
         const size_t email_index   = context->message_nums[i] - 1;
         const Email *current_email = context->emails + email_index;
-        if (current_email->flags & user_flag)
+        if (!negated && (current_email->flags & user_flag) || (negated && !(current_email->flags & user_flag))) // If it's not negated the email flags and the user one should have both one bit at same postion. If negated not.
         {
             new_message_nums[new_message_count] = email_index + 1;
             new_message_count++;
@@ -1247,7 +1273,7 @@ static int maildir_search_transform_context_body(EmailContext *context, const ch
         const Email *current_email = context->emails + email_index;
 
         string_t email_body;
-        if ((email_body = read_email_body(current_email, context->username)).str == NULL) return -2;
+        if ((email_body = read_email_body(current_email, context->path)).str == NULL) return -2;
 
         if (strcasestr(email_body.str, element))
         {
@@ -1277,7 +1303,7 @@ static int maildir_search_transform_context_complete_email(EmailContext *context
         const Email *current_email = context->emails + email_index;
 
         string_t email_body;
-        if ((email_body = read_whole_email(current_email, context->username)).str == NULL) return -2;
+        if ((email_body = read_whole_email(current_email, context->path)).str == NULL) return -2;
 
         if (strcasestr(email_body.str, element))
         {
@@ -1297,11 +1323,12 @@ static int maildir_search_transform_context_complete_email(EmailContext *context
 static int maildir_search_transform_context(EmailContext *context, char **user_tokens)
 {
     int retval = 0;
+    int command_counter = 0;
 
     for (int i = 0; i < MAX_TOK - 2 && user_tokens[i]; ++i)
     {
         for (int token_num = 0; token_num < sizeof SEARCH_TOKENS / sizeof SEARCH_TOKENS[0]; ++token_num)
-        // Jep O^2 here we go again...
+        // Jep O^2 here we go again... Might still be faster than Hashing for a Hash Map?
         {
             if (strcmp(user_tokens[i], SEARCH_TOKENS[token_num].token) == 0)
             {
@@ -1329,10 +1356,16 @@ static int maildir_search_transform_context(EmailContext *context, char **user_t
                         return -1;
                 }
 
-                i += SEARCH_TOKENS[i].num_arguments + 1; //Search after the found one...
+                command_counter++;
+                i += SEARCH_TOKENS[token_num].num_arguments; //Search after the found one...
+                goto SKIP;
             }
         }
+        SKIP:
+        ;
     }
+
+    if (command_counter == 0) return -1;
 
     return retval;
 }

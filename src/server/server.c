@@ -48,11 +48,13 @@
 static pthread_t server_thread_id;
 
 
-enum {
+enum
+{
     QUEUE_SIZE = 5,
 };
 
-static int send_greet(const Session *session) {
+static int send_greet(const Session *session)
+{
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, SERVER_GREET_MESSAGE, SERVER_CAPABILITIES);
     if (send_response(session, buffer) < 0) return -1;
@@ -60,7 +62,8 @@ static int send_greet(const Session *session) {
     return 0;
 }
 
-static int send_capabilities(const Session *session, char *tok[MAX_TOK]) {
+static int send_capabilities(const Session *session, char *tok[MAX_TOK])
+{
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, "%s %s * %s", tok[0], tok[1], SERVER_CAPABILITIES);
     if (send_response(session, buffer) < 0) return -1;
@@ -68,19 +71,23 @@ static int send_capabilities(const Session *session, char *tok[MAX_TOK]) {
     return 0;
 }
 
-int send_response(const Session *session, const char *response) {
-    if (send(session->sock, response, strlen(response), 0) < 0) {
+int send_response(const Session *session, const char *response)
+{
+    if (send(session->sock, response, strlen(response), 0) < 0)
+    {
         perror("send");
         return -1;
     }
-    if (send(session->sock, "\r\n", 2, 0) < 0) {
+    if (send(session->sock, "\r\n", 2, 0) < 0)
+    {
         perror("send");
         return -2;
     }
     return 0;
 }
 
-static int send_syntax_error(Session *session, const char *command) {
+static int send_syntax_error(const Session *session, const char *command)
+{
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_SYNTAX_ERROR, session->current_tag, command);
     if (send_response(session, buffer) < 0) return -1;
@@ -88,7 +95,8 @@ static int send_syntax_error(Session *session, const char *command) {
     return 0;
 }
 
-static int send_error_not_privileged(Session *session, const char *command) {
+static int send_error_not_privileged(const Session *session, const char *command)
+{
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_ERROR, session->current_tag, command);
     if (send_response(session, buffer) < 0) return -1;
@@ -96,7 +104,8 @@ static int send_error_not_privileged(Session *session, const char *command) {
     return 0;
 }
 
-static int send_error_not_implemented(Session *session, const char *command) {
+static int send_error_not_implemented(const Session *session, const char *command)
+{
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_NOT_IMPLEMENTED_ERROR, session->current_tag, command);
     if (send_response(session, buffer) < 0) return -1;
@@ -104,7 +113,8 @@ static int send_error_not_implemented(Session *session, const char *command) {
     return 0;
 }
 
-int complete_command(const Session *session, const char *opt_args, const char *command) {
+int complete_command(const Session *session, const char *opt_args, const char *command)
+{
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_COMPLETED, session->current_tag, opt_args, command);
     if (send_response(session, buffer) < 0) return -1;
@@ -112,11 +122,12 @@ int complete_command(const Session *session, const char *opt_args, const char *c
     return 0;
 }
 
-static int handle_login(Session *session, char *tok[MAX_TOK]) {
+static int handle_login(Session *session, char *tok[MAX_TOK])
+{
     //TODO validate credentials
 
     const char *start_username = tok[2];
-    char *end_username = strstr(start_username, "@");
+    char *end_username         = strstr(start_username, "@");
     if (end_username == NULL) return -1;
     *end_username = 0;
     strncpy(session->username, start_username, MAX_USER_LEN);
@@ -131,102 +142,137 @@ static int handle_login(Session *session, char *tok[MAX_TOK]) {
     return 0;
 }
 
-static int handle_not_logged_in_state(const char *command, Session *session, char *tok[MAX_TOK]) {
-    if (strncasecmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0) {
-        return send_capabilities(session, tok);
+static int handle_not_logged_in_state(const char *command, Session *session, char *tok[MAX_TOK])
+{
+    int ret = 1;
+
+    if (strncasecmp(command, CLIENT_CAPABILITY, sizeof(CLIENT_CAPABILITY) - 1) == 0)
+    {
+        ret = send_capabilities(session, tok);
     }
-    if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0) {
-        return handle_login(session, tok);
+    if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0)
+    {
+        ret = handle_login(session, tok);
     }
 
-    return 1;
+    if (ret == 0) return 0;
+    if (ret < 0)
+    {
+        return send_syntax_error(session, command);
+    }
+    if (!session->logged_in_state)
+    {
+         return send_error_not_privileged(session, command);
+    }
+
+    return ret;
 }
 
-static int handle_not_selected_state(const char *command, Session *session, char *tok[MAX_TOK]) {
-    if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0) {
+static int handle_not_selected_state(const char *command, Session *session, char *tok[MAX_TOK])
+{
+    int ret = 1;
+
+    if (strncasecmp(command, CLIENT_LOGOUT, sizeof(CLIENT_LOGOUT) - 1) == 0)
+    {
         complete_command(session, "", "LOGOUT");
         shutdown(session->sock, SHUT_RDWR);
         return INT_MIN;
     }
-    if (strncasecmp(command, CLIENT_SELECT, sizeof(CLIENT_SELECT) - 1) == 0) {
-        return maildir_select(session, tok[2]);
+    if (strncasecmp(command, CLIENT_SELECT, sizeof(CLIENT_SELECT) - 1) == 0)
+    {
+        ret = maildir_select(session, tok[2]);
     }
 
-    return 1;
+    if (ret == 0) return 0;
+    if (ret < 0)
+    {
+        return send_syntax_error(session, command);
+    }
+    if (!session->selected_state)
+    {
+        return send_error_not_privileged(session, command);
+    }
+
+    return ret;
 }
 
-static int handle_full_privileged_state(const char *command, Session *session, char *tok[MAX_TOK]) {
-    if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0) {
-        return maildir_list(session, tok[2], tok[3]);
+static int handle_full_privileged_state(const char *command, Session *session, char *tok[MAX_TOK])
+{
+    int ret = 1;
+
+    if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
+    {
+        ret = maildir_list(session, tok[2], tok[3]);
     }
-    if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0) {
-        return maildir_fetch(session, tok[2], tok[3]);
+    if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
+    {
+        ret = maildir_fetch(session, tok[2], tok[3]);
     }
-    if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0) {
-        return maildir_search(session, tok + 2);
+    if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
+    {
+        ret = maildir_search(session, tok + 2);
     }
-    if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0) {
-        return maildir_store(session, tok[2], tok[3], tok[4]);
+    if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
+    {
+        ret = maildir_store(session, tok[2], tok[3], tok[4]);
     }
-    if (strncasecmp(command, CLIENT_EXPUNGE, sizeof(CLIENT_EXPUNGE) - 1) == 0) {
-        return maildir_expunge(session);
+    if (strncasecmp(command, CLIENT_EXPUNGE, sizeof(CLIENT_EXPUNGE) - 1) == 0)
+    {
+        ret = maildir_expunge(session);
     }
-    if (strncasecmp(command, CLIENT_CREATE, sizeof(CLIENT_CREATE) - 1) == 0) {
-        return maildir_create(session, tok[2]);
+    if (strncasecmp(command, CLIENT_CREATE, sizeof(CLIENT_CREATE) - 1) == 0)
+    {
+        ret = maildir_create(session, tok[2]);
     }
 
-    return 1;
+    if (ret == 0) return 0;
+    if (ret < 0)
+    {
+        return send_syntax_error(session, command);
+    }
+
+    if (!send_error_not_implemented(session, command)) return -2;
+
+    return ret;
 }
 
-static int handle_input(char *input, Session *session) {
+static int handle_input(char *input, Session *session)
+{
     char *tok[MAX_TOK] = {NULL};
     if (tokenize_string(tok, input) != 0) return -1;
 
-    const char *tag = tok[0];
+    const char *tag     = tok[0];
     const char *command = tok[1];
     strncpy(session->current_tag, tag, MAX_TAG_SIZE);
     session->current_tag[MAX_TAG_SIZE - 1] = 0;
 
     int ret;
-    if ((ret = handle_not_logged_in_state(command, session, tok)) <= 0) {
-        if (send_syntax_error(session, command) < 0) return 1;
-        return ret;
-    }
-    if (!session->logged_in_state) {
-        if (!send_error_not_privileged(session, command)) return 2;
-    }
+    if ((ret = handle_not_logged_in_state(command, session, tok)) <= 0) return ret;
 
-    if ((ret = handle_not_selected_state(command, session, tok)) <= 0) {
-        if (send_syntax_error(session, command) < 0) return 3;
-        return ret;
-    }
-    if (!session->selected_state) {
-        if (!send_error_not_privileged(session, command)) return 4;
-    }
+    if ((ret = handle_not_selected_state(command, session, tok)) <= 0) return ret;
 
-    if ((ret = handle_full_privileged_state(command, session, tok)) <= 0) {
-        if (send_syntax_error(session, command) < 0) return 5;
-        return ret;
-    }
+    if ((ret = handle_full_privileged_state(command, session, tok)) <= 0) return ret;
 
-    if (!send_error_not_implemented(session, command)) return 6;
 
     return 0;
 }
 
-static void *handle_client(void *arg) {
+static void* handle_client(void *arg)
+{
     Session session;
     memcpy(&session, arg, sizeof(Session));
     free(arg);
     session.thread_id = pthread_self(); // the right way to "copy"
 
-    if (send_greet(&session) < 0) {
+    if (send_greet(&session) < 0)
+    {
         fprintf(stderr, "Failed to send greet");
         close(session.sock); //TODO ?
         return NULL;
     }
 
-    for (;;) {
+    for (;;)
+    {
         char buffer[BUFFER_SIZE] = {0};
         if (recv(session.sock, buffer, BUFFER_SIZE, 0) < 0) //TODO timeout?
         {
@@ -239,30 +285,36 @@ static void *handle_client(void *arg) {
     return NULL;
 }
 
-static void init_session(Session *session) {
+static void init_session(Session *session)
+{
     memset(session, 0, sizeof(Session));
     session->timestamp = time(NULL);
 }
 
-static void *accept_incoming(void *arg) {
+static void* accept_incoming(void *arg)
+{
     //TODO thread pool (no prio)
     const int sock = *(int *) arg;
     free(arg);
 
-    for (;;) {
+    for (;;)
+    {
         int client_sock;
-        if ((client_sock = accept(sock, NULL, NULL)) == -1) {
+        if ((client_sock = accept(sock, NULL, NULL)) == -1)
+        {
             perror("Couldn't accept connection");
             continue;
         }
         Session *session = malloc(sizeof(Session));
-        if (session == NULL) {
+        if (session == NULL)
+        {
             perror("Couldn't allocate sock");
             continue;
         }
         init_session(session);
         session->sock = client_sock;
-        if (pthread_create(&session->thread_id, NULL, handle_client, session) != 0) {
+        if (pthread_create(&session->thread_id, NULL, handle_client, session) != 0)
+        {
             perror("Error creating thread");
             close(session->sock);
             free(session);
@@ -275,7 +327,8 @@ static void *accept_incoming(void *arg) {
 }
 
 
-static void init_server(const ServerConfig config) {
+static void init_server(const ServerConfig config)
+{
     int *sock = malloc(sizeof(int)); //TODO asserting leaks this...
     assertmsg((*sock = socket(AF_INET, SOCK_STREAM, 0)) != -1, "Couldn't create socket");
     int optval = 1;
@@ -291,7 +344,8 @@ static void init_server(const ServerConfig config) {
     assertmsg(pthread_create(&server_thread_id, NULL, accept_incoming, sock) == 0, "Couldn't create server thread");
 }
 
-void start_server(const ServerConfig config) {
+void start_server(const ServerConfig config)
+{
     init_server(config);
 
     puts("Press ENTER to exit!");
@@ -299,12 +353,15 @@ void start_server(const ServerConfig config) {
     exit(0);
 }
 
-void cleanup_server(void) {
-    if (pthread_cancel(server_thread_id) != 0) {
+void cleanup_server(void)
+{
+    if (pthread_cancel(server_thread_id) != 0)
+    {
         fprintf(stderr, "Couldn't cancel server thread\n");
         return;
     }
-    if (pthread_join(server_thread_id, NULL) != 0) {
+    if (pthread_join(server_thread_id, NULL) != 0)
+    {
         fprintf(stderr, "Couldn't join server thread\n");
     }
 }

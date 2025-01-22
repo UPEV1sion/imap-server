@@ -7,14 +7,14 @@
 // Created by escha on 21.01.25.
 //
 
-string_t read_email_headers(const Email *email, const char *username)
+string_t read_email_headers(const Email *email, const char *path)
 {
     char filepath[BUFFER_SIZE];
     const string_t filepath_str = {
         .str = filepath,
         .len = BUFFER_SIZE - 1
     };
-    if (construct_mail_path(filepath_str, email, username) < 0) return STRING_T_ERROR_DUMMY;
+    if (construct_mail_path(filepath_str, email, path) < 0) return STRING_T_ERROR_DUMMY;
 
     string_t email_content;
     if ((email_content = read_whole_file(filepath)).str == NULL) return STRING_T_ERROR_DUMMY;
@@ -32,14 +32,14 @@ string_t read_email_headers(const Email *email, const char *username)
     return email_content;
 }
 
-string_t read_email_body(const Email *email, const char *username)
+string_t read_email_body(const Email *email, const char *path)
 {
     char filepath[BUFFER_SIZE];
     const string_t filepath_str = {
         .str = filepath,
         .len = BUFFER_SIZE - 1
     };
-    if (construct_mail_path(filepath_str, email, username) < 0) return STRING_T_ERROR_DUMMY;
+    if (construct_mail_path(filepath_str, email, path) < 0) return STRING_T_ERROR_DUMMY;
 
     string_t email_content;
     if ((email_content = read_whole_file(filepath)).str == NULL) return STRING_T_ERROR_DUMMY;
@@ -73,14 +73,14 @@ string_t read_email_body(const Email *email, const char *username)
     return ret;
 }
 
-string_t read_whole_email(const Email *email, const char *username)
+string_t read_whole_email(const Email *email, const char *path)
 {
     char filepath[BUFFER_SIZE];
     const string_t filepath_str = {
         .str = filepath,
         .len = BUFFER_SIZE - 1
     };
-    if (construct_mail_path(filepath_str, email, username) < 0) return STRING_T_ERROR_DUMMY;
+    if (construct_mail_path(filepath_str, email, path) < 0) return STRING_T_ERROR_DUMMY;
 
     string_t email_content;
     if ((email_content = read_whole_file(filepath)).str == NULL) return STRING_T_ERROR_DUMMY;
@@ -104,13 +104,12 @@ static void construct_flag_str(const Email *email, char *buffer)
     }
 }
 
-int construct_mail_path(const string_t buffer, const Email *email, const char *username)
+int construct_mail_path(const string_t buffer, const Email *email, const char *path)
 {
     char flag_buffer[FLAG_COUNT + 1] = {0};
     construct_flag_str(email, flag_buffer);
     return snprintf(buffer.str, buffer.len, FORMAT_STR_MAILDIR,
-                    FILE_PATH_MAILDIR,
-                    username,
+                    path,
                     email->dir,
                     email->id,
                     flag_buffer);
