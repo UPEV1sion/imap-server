@@ -20,7 +20,7 @@
 
 /*
  * Error scheme:
- * 0: Sucess
+ * 0: Success
  * -99 - 0: Failure (IMAP Syntax error or internal error)
  * <= -100: Failure (IMAP unsuccessful completion)
  */

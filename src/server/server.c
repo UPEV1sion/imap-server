@@ -266,7 +266,7 @@ static int handle_input(char *input, Session *session)
     strncpy(session->current_tag, tag, MAX_TAG_SIZE);
     session->current_tag[MAX_TAG_SIZE - 1] = 0;
 
-    int ret;
+    int ret; //TODO refactor to make it more concise...
     if ((ret = handle_not_logged_in_state(command, session, tok)) <= 0) return ret;
 
     if ((ret = handle_not_selected_state(command, session, tok)) <= 0) return ret;
