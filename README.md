@@ -70,6 +70,9 @@ flags:
 ### EXPUNGE
 
 Deletes all messages marked as deleted.
+```
+<tag> EXPUNGE
+```
 
 
 ### SELECT
