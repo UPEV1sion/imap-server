@@ -125,7 +125,7 @@ search-tokens:
 "ANDing" is implicit e.g. FLAGGED SEEN...
 
 ### CAPABILITY
-send the capabilities of the server.
+sends the capabilities of the server.
 
 
 
