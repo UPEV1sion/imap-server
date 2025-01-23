@@ -21,7 +21,8 @@ enum
 #define MAILDIR_ROOT "Maildir"
 #define FORMAT_STR_MAILDIR "%s/%s/%s;%s"
 
-const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"}; //TODO relevant folders...
+const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"};
+const static char *RELEVANT_MAILDIR_FOLDERS[] = {"new", "cur"};
 
 
 /*----------------SELECT----------------*/
@@ -83,7 +84,7 @@ typedef struct
 typedef struct
 {
     Email emails[MAX_EMAILS_PER_DIR];
-    size_t message_nums[MAX_EMAILS_PER_DIR]; //TODO maybe 0 offset...
+    size_t message_nums[MAX_EMAILS_PER_DIR];
     size_t message_count;
     char username[MAX_USER_LEN];
     char path[BUFFER_SIZE];
@@ -94,7 +95,7 @@ typedef struct
 #define FETCH_BODY_RESPONSE_STRING "* %zu FETCH (BODY[%s] {%zu}\r\n%s)"
 #define FETCH_BODY_FIELDS_RESPONSE_STRING "* %zu FETCH (BODY[HEADER.FIELDS (%s)] {%zu}\r\n%s)"
 #define FETCH_BODY_FIELDS_NOT_RESPONSE_STRING "* %zu FETCH (BODY[HEADER.FIELDS.NOT (%s)] {%zu}\r\n%s)"
-#define FETCH_ALL_RESPONSE_STRING "* %zu FETCH (FLAGS (%s)\r\nINTERNALDATE \"%s\"\r\nRFC822.SIZE %u\r\nENVELOPE()"//TODO ?
+// #define FETCH_ALL_RESPONSE_STRING "* %zu FETCH (FLAGS (%s)\r\nINTERNALDATE \"%s\"\r\nRFC822.SIZE %u\r\nENVELOPE()"//TODO ?
 
 
 struct FetchMode
@@ -103,8 +104,8 @@ struct FetchMode
     int (*callback)(const Session *session, Email *email, size_t email_index, void *arg);
 };
 
-int fetch_handle_all(const Session *session, Email *email, size_t email_index, void *arg);
-int fetch_handle_envelope(const Session *session, Email *email, size_t email_index, void *arg); //TODO ?
+// int fetch_handle_all(const Session *session, Email *email, size_t email_index, void *arg);
+// int fetch_handle_envelope(const Session *session, Email *email, size_t email_index, void *arg); //TODO ?
 int fetch_handle_flags(const Session *session, Email *email, size_t email_index, void *arg);
 
 /*----------------FETCH:REGEX BODY ARG----------------*/
@@ -117,18 +118,16 @@ int fetch_body_handle_mime(const Session *session, Email *email, size_t email_in
 
 const static struct FetchMode FETCH_DATA_ITEMS[] =
 {
-    {"ALL", fetch_handle_all}, //TODO
+    // {"ALL", fetch_handle_all}, //TODO
     {"BODY\\[\\]", fetch_body_handle_all},
-    {"BODY\\[HEADER[^.]\\]", fetch_body_handle_header},
+    {"BODY\\[HEADER\\]", fetch_body_handle_header},
     {"BODY\\[HEADER\\.FIELDS \\(([^()]*)\\)\\]", fetch_body_handle_header_fields},
     {"BODY\\[HEADER\\.FIELDS\\.NOT \\(([^()]*)\\)\\]", fetch_body_handle_header_fields_not},
     {"BODY\\[TEXT\\]", fetch_body_handle_text},
     {"BODY\\[([0-9]+)\\]", fetch_body_handle_mime}, // POSIX doesn't support \\d ?!?!
-    {"ENVELOPE", fetch_handle_envelope},
+    // {"ENVELOPE", fetch_handle_envelope},
     {"FLAGS", fetch_handle_flags},
 };
-
-#define FETCH_BODY_REGEX_MIME_PART "boundary=\"([^\"]+)\""
 
 /*----------------SEARCH:Criteria----------------*/
 
@@ -152,7 +151,7 @@ struct SearchToken
 };
 
 const static struct SearchToken SEARCH_TOKENS[] = {
-    // {NEGATION, "NOT", -1}, // Look ahead... TODO not so trivial :)
+    // {NEGATION, "NOT", 0}, // Look ahead... TODO
     {ALL, "ALL", 0},
     {EMAIL_FLAG, "ANSWERED", 0}, // I know regex (...|...) but that would escalate I think...
     {EMAIL_FLAG, "UNANSWERED", 0},

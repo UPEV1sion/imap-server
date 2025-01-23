@@ -12,9 +12,18 @@
 #include "../helper/helper.h"
 #include "../helper/maildir_helper.h"
 
+//TODO unique error codes
+
 //
 // Created by escha on 30.12.2024.
 //
+
+/*
+ * Error scheme:
+ * 0: Sucess
+ * -99 - 0: Failure (IMAP Syntax error or internal error)
+ * <= -100: Failure (IMAP unsuccessful completion)
+ */
 
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
@@ -49,10 +58,6 @@ static int iterate_message_set(
 
 static void list_build_attributes_string(const string_t *buffer, const enum TraversalAttributes folder_attr)
 {
-    if (~folder_attr & (TRAVERSAL_HAS_CHILDREN | TRAVERSAL_HAS_NO_CHILDREN) == 0) // both bits are active
-    {
-        *buffer->str = 0;
-    }
     if (folder_attr & TRAVERSAL_HAS_CHILDREN)
     {
         snprintf(buffer->str, BUFFER_SIZE, "%s", LIST_HAS_CHILDREN_STR);
@@ -83,16 +88,18 @@ static int list_notify_client(const Session *session, const enum TraversalAttrib
     return 0;
 }
 
-static void traverse_maildir(const Session *session, const char *path, const bool recursive, const size_t rec_depth)
-//TODO max depth
+static int traverse_maildir(const Session *session, const char *path, const bool recursive, const size_t rec_depth)
 {
-    if (rec_depth >= MAX_REC_DEPTH) return;
+    if (rec_depth >= MAX_REC_DEPTH) return -1;
+
+    int retval = 0;
 
     DIR *dir;
     struct dirent *user_entry;
     if ((dir = opendir(path)) == NULL)
     {
         fprintf(stderr, "Couldn't open Maildir\n");
+        retval = -2;
         goto END;
     }
 
@@ -133,32 +140,41 @@ END:
     if (closedir(dir) < 0)
     {
         fprintf(stderr, "Couldn't close Maildir\n");
+        retval = -3;
     }
+    return retval;
 }
 
 
 static int list_select_traversal_mode(const Session *session, const char *path, const char *pattern)
 {
     lock_mutex(-1);
+    int retval = 0;
     if (strchr(pattern, '*')) //Recursively matches everything
     {
-        traverse_maildir(session, path, true, 0);
+        retval = traverse_maildir(session, path, true, 0);
     }
-    else if (strchr(pattern, '%')) //Stay on the same level
+    else if (strchr(pattern, '%') || *pattern == 0) //Stay on the same level
     {
-        traverse_maildir(session, path, false, 0);
+        retval = traverse_maildir(session, path, false, 0);
     }
+
     unlock_mutex(-2);
 
-    return 0;
+    return retval;
 }
 
 int maildir_list(const Session *session, const char *reference, const char *pattern)
 {
     if (!reference || !pattern) return -1;
 
+    size_t offset = 0;
     char path[BUFFER_SIZE];
-    snprintf(path, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, session->username);
+    offset += snprintf(path, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, session->username);
+    if (strlen(reference) > 0)
+    {
+        snprintf(path + offset, BUFFER_SIZE - offset, "/%s", reference);
+    }
 
     if (list_select_traversal_mode(session, path, pattern) != 0) return -2;
     if (complete_command(session, "", "LIST") < 0) return -3;
@@ -166,20 +182,15 @@ int maildir_list(const Session *session, const char *reference, const char *patt
     return 0;
 }
 
-int maildir_create(const Session *session, const char *name)
+int maildir_create(const Session *session, const char *subfolder_name)
 {
-    if (!name) return -1;
+    if (!subfolder_name) return -1;
 
     lock_mutex(-2);
     int ret = 0;
 
-    char user_root[BUFFER_SIZE], user_maildir[BUFFER_SIZE];
-    char cur_buf[BUFFER_SIZE], new_buf[BUFFER_SIZE], tmp_buf[BUFFER_SIZE];
-    snprintf(user_root, BUFFER_SIZE, "%s/%s", FILE_PATH_MAILDIR, name); //TODO check
-    snprintf(user_maildir, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, name);
-    snprintf(cur_buf, BUFFER_SIZE, "%s/%s/Maildir/cur", FILE_PATH_MAILDIR, name); //TODO use MAILDIR_FOLDERS
-    snprintf(new_buf, BUFFER_SIZE, "%s/%s/Maildir/new", FILE_PATH_MAILDIR, name);
-    snprintf(tmp_buf, BUFFER_SIZE, "%s/%s/Maildir/tmp", FILE_PATH_MAILDIR, name);
+    char subfolder_path[BUFFER_SIZE];
+    snprintf(subfolder_path, BUFFER_SIZE, "%s/%s/Maildir/%s", FILE_PATH_MAILDIR, session->username, subfolder_name); // avoid buffer truncation
 
     DIR *dir;
     if ((dir = opendir(FILE_PATH_MAILDIR)) == NULL) // Maildir root
@@ -193,12 +204,16 @@ int maildir_create(const Session *session, const char *name)
         goto END;
     }
 
-    ret |= mkdir(user_root, 0700);
-    ret |= mkdir(user_maildir, 0700);
-    ret |= mkdir(cur_buf, 0700);
-    ret |= mkdir(new_buf, 0700);
-    ret |= mkdir(tmp_buf, 0700); // track if any of the mkdir calls fails
+    ret |= mkdir(subfolder_path,0700);
 
+    for (int i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
+    {
+        char maildir_folder[BUFFER_SIZE * 2];
+        snprintf(maildir_folder, BUFFER_SIZE * 2, "%s/%s", subfolder_path, MAILDIR_FOLDERS[i]);
+        ret |= mkdir(maildir_folder, 0700); // track if any of the mkdir calls fails
+    }
+
+    if (ret != 0) return -100;
     if (complete_command(session, "", "CREATE") < 0) ret = -4;
 
 END:
@@ -219,7 +234,6 @@ static int email_comp(const void *this, const void *that)
 
 static int retrieve_flags_from_filename(enum EmailFlags *flags, const char *file_name)
 {
-    //TODO lock
     char *flag_start = strstr(file_name, ";");
     if (!flag_start) return -1;
     flag_start++;
@@ -257,7 +271,7 @@ static int retrieve_dir(char *dir_buffer, const char *path)
     return 0;
 }
 
-static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_PER_DIR], int *mail_count)
+static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_PER_DIR], ssize_t *mail_count)
 {
     DIR *dir;
     int retval = 0;
@@ -321,34 +335,17 @@ END:
 }
 
 
-static int retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
+static ssize_t retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
 {
-    int mail_count = 0;         //TODO should be a size_t or ssize_t
-    for (int i = 0; i < 2; ++i) // cur or tmp
+    ssize_t mail_count = 0;
+    for (int i = 0; i < sizeof RELEVANT_MAILDIR_FOLDERS / sizeof RELEVANT_MAILDIR_FOLDERS[0]; ++i) // cur or tmp
     {
         char current_mailbox[BUFFER_SIZE];
-        snprintf(current_mailbox, BUFFER_SIZE, "%s/%s", path, MAILDIR_FOLDERS[i]);
+        snprintf(current_mailbox, BUFFER_SIZE, "%s/%s", path, RELEVANT_MAILDIR_FOLDERS[i]);
 
         if (process_mailbox(current_mailbox, emails, &mail_count) < 0) return -1;
     }
     return mail_count;
-}
-
-
-static void construct_flag_str(const Email *email, char *buffer)
-{
-    for (int i = 0; i < FLAG_COUNT; ++i)
-    {
-        const enum EmailFlags flag = (1 << i);
-        if (email->flags & flag)
-        {
-            buffer[i] = MAIL_FLAGS[flag].short_flag;
-        }
-        else
-        {
-            buffer[i] = '_';
-        }
-    }
 }
 
 static int transfer_email_context(const EmailContext *old_context, const EmailContext *new_context,
@@ -374,8 +371,8 @@ static int transfer_email_context(const EmailContext *old_context, const EmailCo
             .len = BUFFER_SIZE - 1
         };
 
-        if (construct_mail_path(old_path_str, old_email, username) < 0) return -1;
-        if (construct_mail_path(new_path_str, new_email, username) < 0) return -1;
+        if (construct_mail_path(old_path_str, old_email, old_context->path) < 0) return -1;
+        if (construct_mail_path(new_path_str, new_email, old_context->path) < 0) return -1;
 
         rename(old_path, new_path);
     }
@@ -430,12 +427,12 @@ static size_t parse_message_set_slice(size_t (*message_nums_ptr)[MAX_EMAILS_PER_
     return message_count;
 }
 
-static size_t parse_message_set(size_t (*message_nums)[MAX_EMAILS_PER_DIR], char *message_set, const int mail_count)
+static size_t parse_message_set(size_t (*message_nums)[MAX_EMAILS_PER_DIR], char *message_set, const ssize_t mail_count)
 {
     if (*message_set == '*')
     {
         parse_message_set_all(message_nums);
-        return mail_count;
+        return mail_count; //TODO this is clunky
     }
     if (strchr(message_set, ':'))
     {
@@ -494,7 +491,7 @@ static int store_set_mail_directory(const Session *session, Email *email, const 
     {
         memcpy(email->dir, "cur", 3);
     }
-    else //If the message is not seen  //TODO PAUL: REPLIED without seen?
+    else //If the message is not seen
     {
         memcpy(email->dir, "new", 3);
     }
@@ -526,9 +523,9 @@ static int store_handle_flag_input(const Session *session, const char *flag_acti
     return 0;
 }
 
-static int build_mail_context(EmailContext *context, char *message_set, const Session *session)
+static ssize_t build_mail_context(EmailContext *context, char *message_set, const Session *session)
 {
-    int mail_count;
+    ssize_t mail_count;
     if ((mail_count = retrieve_mails(session->current_path, context->emails)) < 0) return mail_count;
     context->message_count = parse_message_set(&context->message_nums, message_set, mail_count);
     //TODO more complex 2:4,7,10:*
@@ -681,10 +678,13 @@ static int maildir_select_select_inbox(Session *session, const char *dir)
     }
     else
     {
-        return -2;
+        return -100;
     }
 
-    closedir(directory);
+    if (closedir(directory) < 0)
+    {
+        return -1;
+    }
 
     return 0;
 }
@@ -737,7 +737,8 @@ int maildir_select(Session *session, const char *dir)
 {
     if (!dir) return -1;
 
-    if (maildir_select_select_inbox(session, dir) < 0) return -2;
+    int ret;
+    if ((ret = maildir_select_select_inbox(session, dir)) != 0) return ret;
 
     EmailContext context = {0};
     if (build_mail_context(&context, "*", session) < 0) return -3;
@@ -842,7 +843,7 @@ static int fetch_process_email_headers(
         bool found_header = false;
         for (int token_index = 0; token_index < MAX_TOK && user_arg_tok[token_index]; ++token_index)
         {
-            //TODO this has O^2 which is horrible -> Hash Map maybe
+            //TODO this has O^2 which is horrible
             if (strncmp(current_header_name, user_arg_tok[token_index], BUFFER_SIZE) == 0)
             {
                 found_header = true;
@@ -1230,7 +1231,7 @@ static int maildir_search_transform_context_headers(EmailContext *context, const
         const Email *current_email = context->emails + email_index;
 
         string_t email_header;
-        if ((email_header = read_email_headers(current_email, context->username)).str == NULL) return -3;
+        if ((email_header = read_email_headers(current_email, context->path)).str == NULL) return -3;
 
         const char *user_header_start = strcasestr(email_header.str, header);
         if (!user_header_start) goto SKIP;

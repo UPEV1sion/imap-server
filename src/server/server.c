@@ -16,8 +16,7 @@
 //
 
 /*---------Server---------*/
-#define SERVER_CAPABILITIES "CAPABILITY IMAP4rev1 LITERAL+ SASL-IR LOGIN-" \
-                    "REFERRALS ID ENABLE IDLE AUTH=PLAIN AUTH=LOGIN"
+#define SERVER_CAPABILITIES "CAPABILITY IMAP4rev1"
 #define SERVER_GREET_MESSAGE "* OK [%s] IMAP/POP3 ready - server1"
 #define SERVER_USERNAME "+ VXNlcm5hbWU6"
 #define SERVER_PASSWORD "+ UGFzc3dvcmQ6"
@@ -29,6 +28,7 @@
 #define SERVER_COMMAND_ERROR "%s BAD [%s] not allowed in current state"
 #define SERVER_SYNTAX_ERROR "%s BAD Syntax error in [%s] command"
 #define SERVER_NOT_IMPLEMENTED_ERROR "%s BAD %s not implemented"
+#define SERVER_UNSUCCESSFUL_ERROR "%s NO %s failed"
 
 /*---------Client---------*/
 #define CLIENT_LOGIN "LOGIN"
@@ -46,7 +46,6 @@
 
 /*---------Server:Internal---------*/
 static pthread_t server_thread_id;
-
 
 enum
 {
@@ -113,6 +112,15 @@ static int send_error_not_implemented(const Session *session, const char *comman
     return 0;
 }
 
+static int send_unsuccessful_error(const Session *session, const char *command)
+{
+    char buffer[BUFFER_SIZE];
+    snprintf(buffer, BUFFER_SIZE, SERVER_UNSUCCESSFUL_ERROR, session->current_tag, command);
+    if (send_response(session, buffer) < 0) return -1;
+
+    return 0;
+}
+
 int complete_command(const Session *session, const char *opt_args, const char *command)
 {
     char buffer[BUFFER_SIZE];
@@ -150,9 +158,13 @@ static int handle_not_logged_in_state(const char *command, Session *session, cha
     {
         ret = send_capabilities(session, tok);
     }
-    if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0)
+    else if (strncasecmp(command, CLIENT_LOGIN, sizeof(CLIENT_LOGIN) - 1) == 0)
     {
         ret = handle_login(session, tok);
+    }
+    else if (!session->logged_in_state)
+    {
+        return send_error_not_privileged(session, command);
     }
 
     if (ret == 0) return 0;
@@ -160,10 +172,7 @@ static int handle_not_logged_in_state(const char *command, Session *session, cha
     {
         return send_syntax_error(session, command);
     }
-    if (!session->logged_in_state)
-    {
-         return send_error_not_privileged(session, command);
-    }
+
 
     return ret;
 }
@@ -182,21 +191,25 @@ static int handle_not_selected_state(const char *command, Session *session, char
     {
         ret = maildir_select(session, tok[2]);
     }
+    else if (!session->selected_state)
+    {
+        return send_error_not_privileged(session, command);
+    }
 
     if (ret == 0) return 0;
+    if (ret <= -100)
+    {
+        return send_unsuccessful_error(session, command);
+    }
     if (ret < 0)
     {
         return send_syntax_error(session, command);
-    }
-    if (!session->selected_state)
-    {
-        return send_error_not_privileged(session, command);
     }
 
     return ret;
 }
 
-static int handle_full_privileged_state(const char *command, Session *session, char *tok[MAX_TOK])
+static int handle_full_privileged_state(const char *command, const Session *session, char *tok[MAX_TOK])
 {
     int ret = 1;
 
@@ -204,34 +217,41 @@ static int handle_full_privileged_state(const char *command, Session *session, c
     {
         ret = maildir_list(session, tok[2], tok[3]);
     }
-    if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
+    else if (strncasecmp(command, CLIENT_FETCH, sizeof(CLIENT_FETCH) - 1) == 0)
     {
         ret = maildir_fetch(session, tok[2], tok[3]);
     }
-    if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
+    else if (strncasecmp(command, CLIENT_SEARCH, sizeof(CLIENT_SEARCH) - 1) == 0)
     {
         ret = maildir_search(session, tok + 2);
     }
-    if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
+    else if (strncasecmp(command, CLIENT_STORE, sizeof(CLIENT_STORE) - 1) == 0)
     {
         ret = maildir_store(session, tok[2], tok[3], tok[4]);
     }
-    if (strncasecmp(command, CLIENT_EXPUNGE, sizeof(CLIENT_EXPUNGE) - 1) == 0)
+    else if (strncasecmp(command, CLIENT_EXPUNGE, sizeof(CLIENT_EXPUNGE) - 1) == 0)
     {
         ret = maildir_expunge(session);
     }
-    if (strncasecmp(command, CLIENT_CREATE, sizeof(CLIENT_CREATE) - 1) == 0)
+    else if (strncasecmp(command, CLIENT_CREATE, sizeof(CLIENT_CREATE) - 1) == 0)
     {
         ret = maildir_create(session, tok[2]);
     }
+    else
+    {
+        if (!send_error_not_implemented(session, command)) return -2;
+    }
 
     if (ret == 0) return 0;
+    if (ret <= -100)
+    {
+        return send_unsuccessful_error(session, command);
+    }
     if (ret < 0)
     {
         return send_syntax_error(session, command);
     }
 
-    if (!send_error_not_implemented(session, command)) return -2;
 
     return ret;
 }
@@ -267,8 +287,8 @@ static void* handle_client(void *arg)
     if (send_greet(&session) < 0)
     {
         fprintf(stderr, "Failed to send greet");
-        close(session.sock); //TODO ?
-        return NULL;
+        close(session.sock);
+        return (void *) 1;
     }
 
     for (;;)
@@ -322,26 +342,33 @@ static void* accept_incoming(void *arg)
         }
         pthread_detach(session->thread_id);
     }
-
-    return NULL;
 }
 
 
 static void init_server(const ServerConfig config)
 {
-    int *sock = malloc(sizeof(int)); //TODO asserting leaks this...
-    assertmsg((*sock = socket(AF_INET, SOCK_STREAM, 0)) != -1, "Couldn't create socket");
+    int sock;
+    assertmsg((sock = socket(AF_INET, SOCK_STREAM, 0)) != -1, "Couldn't create socket");
     int optval = 1;
-    assertmsg(setsockopt(*sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof (int)) != -1, "Couldn't set options");
+    assertmsg(setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof (int)) != -1, "Couldn't set options");
     struct sockaddr_in server_addr =
     {
         .sin_family = AF_INET,
         .sin_port = htons(config.port),
         .sin_addr.s_addr = htons(config.address.ip_address)
     };
-    assertmsg(bind(*sock, (struct sockaddr*) &server_addr, sizeof (struct sockaddr)) != -1, "Couldn't bind socket");
-    assertmsg(listen(*sock, QUEUE_SIZE) != -1, "Couldn't set queue");
-    assertmsg(pthread_create(&server_thread_id, NULL, accept_incoming, sock) == 0, "Couldn't create server thread");
+    assertmsg(bind(sock, (struct sockaddr*) &server_addr, sizeof (struct sockaddr)) != -1, "Couldn't bind socket");
+    assertmsg(listen(sock, QUEUE_SIZE) != -1, "Couldn't set queue");
+
+    int *sock_ptr = malloc(sizeof(int));
+    assertmsg(sock_ptr, "Malloc failed");
+    *sock_ptr = sock;
+    if (pthread_create(&server_thread_id, NULL, accept_incoming, sock_ptr) != 0)
+    {
+        fprintf(stderr, "Couldn't create server thread");
+        free(sock_ptr);
+        exit(1);
+    }
 }
 
 void start_server(const ServerConfig config)
@@ -355,6 +382,7 @@ void start_server(const ServerConfig config)
 
 void cleanup_server(void)
 {
+    if (!server_thread_id) return;
     if (pthread_cancel(server_thread_id) != 0)
     {
         fprintf(stderr, "Couldn't cancel server thread\n");
