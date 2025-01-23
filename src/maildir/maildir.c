@@ -934,11 +934,6 @@ int fetch_body_handle_header_fields_not(const Session *session, Email *email, co
     return 0;
 }
 
-int fetch_body_handle_text(const Session *session, Email *email, const size_t email_index, void *arg)
-{
-    return 0;
-}
-
 static int fetch_body_mime_retrieve_boundary(const char *email_content, string_t *buffer)
 {
     // regex_t regex;
@@ -1086,14 +1081,35 @@ int fetch_body_handle_mime(const Session *session, Email *email, const size_t em
     return 0;
 }
 
-int fetch_handle_all(const Session *session, Email *email, const size_t email_index, void *arg)
+int fetch_body_handle_text(const Session *session, Email *email, const size_t email_index, void *arg)
 {
-    return 0;
-}
+    string_t email_content;
+    if ((email_content = read_whole_email(email, session->current_path)).str == NULL) return -1;
 
-int fetch_handle_envelope(const Session *session, Email *email, const size_t email_index, void *arg)
-{
-    return 0;
+    char buffer[MAX_EMAIL_CONTENT_LEN] = {0};
+    string_t buffer_str = {
+        .str = buffer,
+        .len = MAX_EMAIL_CONTENT_LEN -1
+    };
+
+    if (fetch_body_mime_rec_retrieve_mime_part(session, email_content.str, 1, &buffer_str, 0, &(int) {1}) < 0 ) return -2;
+
+    if (strstr(buffer_str.str, "Content-Type: text/plain;"))
+    {
+        char *mime_header_end = strstr(buffer_str.str, "\r\n\r\n");
+        if (!mime_header_end) return -3;
+        mime_header_end += 4;
+
+        char response_buffer[MAX_EMAIL_CONTENT_LEN * 2];
+        snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_RESPONSE_STRING,
+            email_index,
+            "TEXT",
+            strlen(buffer_str.str),
+            mime_header_end);
+        if (send_response(session, response_buffer) < 0) return -4;
+    }
+
+    return -5;
 }
 
 int fetch_handle_flags(const Session *session, Email *email, const size_t email_index, void *arg)
