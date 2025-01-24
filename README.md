@@ -36,11 +36,16 @@ creates an subfolder of INBOX.
 
 lists all folders with its attributes according to the arguments.
 ```
-<tag> LIST <reference> <mode>
+<tag> LIST <reference> <pattern>
 ```
-modes:
-- *: recursive
-- %: non-recursive (implicit with "")
+reference: a subfolder, where the search should originate.
+
+pattern:
+mailbox name with possible wildcards.
+
+wildcards:
+- *: any char 0 or more times, recursive
+- %: any char 0 or more times, non-recursive (implicit with "")
 
 ### STORE
 
