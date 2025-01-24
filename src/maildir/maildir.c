@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <pthread.h>
 #include <regex.h>
+#include <limits.h>
 
 #include "maildir.h"
 #include "maildirdef.h"
@@ -476,7 +477,9 @@ static size_t parse_message_set_normal(size_t (*message_nums_ptr)[MAX_EMAILS_PER
     size_t num_messages = 0;
     for (; num_messages < MAX_EMAILS_PER_DIR && tok; ++num_messages)
     {
-        message_nums[num_messages] = (size_t) parse_unsigned_number(tok, MAX_EMAILS_PER_DIR);
+        long long num = parse_unsigned_number(tok, MAX_EMAILS_PER_DIR);
+        if(num < 0) return num_messages;
+        message_nums[num_messages] = (size_t) num;
         tok                        = strtok_r(NULL, ",", &save_ptr);
     }
 
@@ -504,8 +507,12 @@ static size_t parse_message_set_slice(size_t (*message_nums_ptr)[MAX_EMAILS_PER_
     *slice                    = 0;
     const char *start_num_str = message_set;
     const char *stop_num_str  = slice + 1;
-    const size_t start_num    = (size_t) parse_unsigned_number(start_num_str, MAX_EMAILS_PER_DIR);
-    const size_t stop_num     = (size_t) parse_unsigned_number(stop_num_str, MAX_EMAILS_PER_DIR);
+    long long num1            = parse_unsigned_number(start_num_str, MAX_EMAILS_PER_DIR);
+    if(num1 < 0) return 0;
+    const size_t start_num    = (size_t) num1;
+    long long num2            = parse_unsigned_number(stop_num_str, MAX_EMAILS_PER_DIR);
+    if(num2 < 0) return 0;
+    const size_t stop_num     = (size_t) num2;
     size_t message_count      = 0;
     for (; message_count <= stop_num - start_num; ++message_count)
     {
@@ -1131,7 +1138,7 @@ int fetch_body_handle_mime(const Session *session, Email *email, const size_t em
 
     // const size_t mime_part = *(size_t *) arg;
     ssize_t mime_part;
-    if ((mime_part = parse_unsigned_number(arg, SIZE_MAX)) < 0) return -3;
+    if ((mime_part = parse_unsigned_number(arg, SSIZE_MAX)) < 0) return -3;
     if (fetch_body_mime_rec_retrieve_mime_part(session,
                                                email_content.str,
                                                (size_t) mime_part,
