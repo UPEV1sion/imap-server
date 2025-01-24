@@ -22,6 +22,7 @@ string_t read_email_headers(const Email *email, const char *path)
     char *header_end = strstr(email_content.str, "\r\n\r\n");
     if (!header_end)
     {
+        fprintf(stderr, "Invalid line endings!");
         free(email_content.str);
         return STRING_T_ERROR_DUMMY;
     }

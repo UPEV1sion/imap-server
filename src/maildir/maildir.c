@@ -107,7 +107,6 @@ static void maildir_list_convert_user_pattern_to_regex(const string_t buffer, co
     buffer.str[0] = '^';
     offset++;
 
-
     for (int i = 0; i < buffer.len && user_pattern[i]; ++i)
     {
         if (user_pattern[i] == '*')
@@ -129,7 +128,6 @@ static void maildir_list_convert_user_pattern_to_regex(const string_t buffer, co
     }
 
     snprintf(buffer.str + offset, buffer.len - offset, "%c", '$');
-
 }
 
 static int maildir_list_build_regex_pattern(regex_t *regex, const char *user_pattern)
@@ -370,21 +368,17 @@ static int retrieve_dir(char *dir_buffer, const char *path)
     return 0;
 }
 
-static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_PER_DIR], ssize_t *mail_count)
+static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_PER_DIR], ssize_t *mail_count) //TODO convert to mailcontext
 {
     DIR *dir;
     int retval = 0;
-    if ((dir = opendir(current_mailbox)) == NULL)
-    {
-        fprintf(stderr, "Couldn't open dir");
-        retval = -1;
-        goto END;
-    }
+    open_folder(dir, current_mailbox, -1);
+
     struct dirent *user_entry;
     for (int j = 0; j < MAX_EMAILS_PER_DIR && (user_entry = readdir(dir)) != NULL; ++j)
     {
         Email *current_email = emails + *mail_count;
-        if (strncmp(user_entry->d_name, ".", 1) == 0 || strncmp(user_entry->d_name, "..", 2) == 0)
+        if (strcmp(user_entry->d_name, ".") == 0 || strcmp(user_entry->d_name, "..") == 0)
             continue;
 
         char full_path[BUFFER_SIZE];
@@ -424,11 +418,7 @@ static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_
         }
     }
 END:
-    if (closedir(dir) < 0)
-    {
-        fprintf(stderr, "Couldn't open dir");
-        retval = -5;
-    }
+    close_folder(dir, -5);
 
     return retval;
 }
@@ -447,8 +437,7 @@ static ssize_t retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR]
     return mail_count;
 }
 
-static int transfer_email_context(const EmailContext *old_context, const EmailContext *new_context,
-                                  const char *username)
+static int transfer_email_context(const EmailContext *old_context, const EmailContext *new_context)
 {
     for (size_t i = 0; i < old_context->message_count; ++i)
     {
@@ -671,7 +660,7 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
         goto END;
     }
 
-    retval = transfer_email_context(&old_context, &new_context, session->username);
+    retval = transfer_email_context(&old_context, &new_context);
 
     if (complete_command(session, "", "STORE") < 0) retval = -5;
 
@@ -686,12 +675,8 @@ static int expunge_expunge_folder(const char *path)
 {
     int retval = 0;
     DIR *dir;
-    if ((dir = opendir(path)) == NULL)
-    {
-        fprintf(stderr, "Couldn't open dir");
-        retval = -1;
-        goto END;
-    }
+    open_folder(dir, path, -1);
+
 
     struct dirent *user_entry;
     for (int i = 0; i < MAX_EMAILS_PER_DIR && (user_entry = readdir(dir)) != NULL; ++i)
@@ -722,11 +707,7 @@ static int expunge_expunge_folder(const char *path)
     }
 
 END:
-    if (closedir(dir) < 0)
-    {
-        fprintf(stderr, "Couldn't close dir");
-        retval = -3;
-    }
+    close_folder(dir, -3);
 
     return retval;
 }
@@ -771,19 +752,11 @@ static int maildir_select_select_inbox(Session *session, const char *dir)
     }
 
     DIR *directory;
-    if ((directory = opendir(session->current_path)))
-    {
-        session->selected_state = true;
-    }
-    else
-    {
-        return -100;
-    }
+    open_folder(directory, session->current_path, -100);
 
-    if (closedir(directory) < 0)
-    {
-        return -1;
-    }
+    session->selected_state = true;
+
+    close_folder(directory, -1);
 
     return 0;
 }
@@ -865,6 +838,8 @@ int maildir_select(Session *session, const char *dir)
 
 int fetch_body_handle_all(const Session *session, Email *email, size_t email_index, void *arg)
 {
+    (void) arg;
+
     string_t email_content;
     if ((email_content = read_whole_email(email, session->current_path)).str == NULL) return -1;
 
@@ -885,6 +860,8 @@ int fetch_body_handle_all(const Session *session, Email *email, size_t email_ind
 
 int fetch_body_handle_header(const Session *session, Email *email, const size_t email_index, void *arg)
 {
+    (void) arg;
+
     char response_buffer[MAX_EMAIL_CONTENT_LEN];
 
     string_t email_content;
@@ -1090,7 +1067,7 @@ static int fetch_body_mime_extract_mime_part(const string_t boundary, char **mim
 // Somehow strtok_r and REGEX fails with this task. So manual it is...
 // PS: I hate this too...
 // Refactoring is left as an exercise for the reader :)
-static int fetch_body_mime_rec_retrieve_mime_part(const Session *session,
+static int fetch_body_mime_rec_retrieve_mime_part(const Session *session, //TODO fixme
                                                   const char *email_content,
                                                   const size_t mime_part,
                                                   const string_t *mime_part_buffer,
@@ -1182,6 +1159,8 @@ int fetch_body_handle_mime(const Session *session, Email *email, const size_t em
 
 int fetch_body_handle_text(const Session *session, Email *email, const size_t email_index, void *arg)
 {
+    (void) arg;
+
     string_t email_content;
     if ((email_content = read_whole_email(email, session->current_path)).str == NULL) return -1;
 
