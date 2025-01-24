@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdbool.h>
 
 //
 // Created by escha on 09.01.25.
@@ -37,7 +38,8 @@ typedef struct
 const static string_t STRING_T_ERROR_DUMMY = {.str = NULL, .len = 0};
 
 long long parse_unsigned_number(const char *str, size_t upper_bound);
-char* parse_email_id(char *email);
+//char* parse_email_id(char *email);
 int tokenize_string(char *tok[MAX_TOK], char *input);
 string_t read_whole_file(const char *filepath);
 char* strcasestr(const char *restrict haystack, const char *restrict needle);
+bool is_regex_special_char(char c);

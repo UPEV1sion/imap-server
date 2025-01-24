@@ -21,7 +21,6 @@ static void cleanup(void)
 
 int main(const int argc, char *argv[])
 {
-
     atexit(cleanup);
     start_server(parse_arguments(argc, argv));
 

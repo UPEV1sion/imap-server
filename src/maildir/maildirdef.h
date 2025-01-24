@@ -11,7 +11,6 @@ enum
     DIR_NAME_LEN          = 3,
     FLAG_COUNT            = 4,
     MAX_REC_DEPTH         = 5,
-    SEARCH_MAX_ARG_COUNT  = 5,
     MAX_FILE_NAME         = 256,
     MAX_EMAILS_PER_DIR    = 512,
     RESPONSE_BUFFER_SIZE  = 2048,
@@ -31,7 +30,7 @@ const static char *RELEVANT_MAILDIR_FOLDERS[] = {"new", "cur"};
 
 
 /*----------------LIST----------------*/
-enum TraversalAttributes
+enum FolderAttributes
 {
     TRAVERSAL_HAS_NO_CHILDREN = (1 << 0), //TODO maybe simpler bool value ?
     TRAVERSAL_HAS_CHILDREN    = (1 << 1),
@@ -41,6 +40,9 @@ enum TraversalAttributes
 #define LIST_HAS_NO_CHILDREN_STR "\\HasNoChildren"
 
 #define LIST_RESPONSE_STRING "* LIST (%s) \"/\" INBOX%s"
+
+#define LIST_REGEX_STAR_CONVERTION ".*"
+#define LIST_REGEX_PERCENT_CONVERTION "[^\\/]*"
 
 
 /*----------------STORE/SEARCH----------------*/

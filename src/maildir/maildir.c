@@ -39,6 +39,19 @@ if (pthread_mutex_unlock(&mutex) != 0) { \
     return (retval);                     \
 }}while(0)
 
+#define open_folder(dir, path, retval) do {     \
+if ((dir = opendir(path)) == NULL) {            \
+    fprintf(stderr, "Couldn't open Maildir\n"); \
+    return retval;                              \
+}}while(0)
+
+#define close_folder(dir, retval) do {           \
+if (closedir(dir) < 0){                          \
+    fprintf(stderr, "Couldn't close Maildir\n"); \
+    return retval;                               \
+}}while(0)
+
+
 static int iterate_message_set(
     const Session *session,
     EmailContext *context,
@@ -56,7 +69,7 @@ static int iterate_message_set(
 }
 
 
-static void list_build_attributes_string(const string_t *buffer, const enum TraversalAttributes folder_attr)
+static void list_build_attributes_string(const string_t *buffer, const enum FolderAttributes folder_attr)
 {
     if (folder_attr & TRAVERSAL_HAS_CHILDREN)
     {
@@ -68,7 +81,7 @@ static void list_build_attributes_string(const string_t *buffer, const enum Trav
     }
 }
 
-static int list_notify_client(const Session *session, const enum TraversalAttributes folder_attr, const char *path)
+static int maildir_list_notify_client(const Session *session, const enum FolderAttributes folder_attr, const char *path)
 {
     char attributes_buffer[BUFFER_SIZE];
     const string_t attributes_string = {
@@ -88,33 +101,110 @@ static int list_notify_client(const Session *session, const enum TraversalAttrib
     return 0;
 }
 
-static int traverse_maildir(const Session *session, const char *path, const bool recursive, const size_t rec_depth)
+static void maildir_list_convert_user_pattern_to_regex(const string_t buffer, const char *user_pattern)
+{
+    size_t offset = 0;
+    buffer.str[0] = '^';
+    offset++;
+
+
+    for (int i = 0; i < buffer.len && user_pattern[i]; ++i)
+    {
+        if (user_pattern[i] == '*')
+        {
+            offset += snprintf(buffer.str + offset, buffer.len - offset, LIST_REGEX_STAR_CONVERTION);
+        }
+        else if (user_pattern[i] == '%')
+        {
+            offset += snprintf(buffer.str + offset, buffer.len - offset, LIST_REGEX_PERCENT_CONVERTION);
+        }
+        else if(is_regex_special_char(user_pattern[i]))
+        {
+            offset += snprintf(buffer.str + offset, buffer.len - offset, "\\%c", user_pattern[i]);
+        }
+        else
+        {
+            offset += snprintf(buffer.str + offset, buffer.len - offset, "%c", user_pattern[i]); //bound checking
+        }
+    }
+
+    snprintf(buffer.str + offset, buffer.len - offset, "%c", '$');
+
+}
+
+static int maildir_list_build_regex_pattern(regex_t *regex, const char *user_pattern)
+{
+    char regex_pattern_buffer[BUFFER_SIZE] = {0};
+    const string_t regex_pattern_string = {
+        .str = regex_pattern_buffer,
+        .len = BUFFER_SIZE - 1
+    };
+
+    maildir_list_convert_user_pattern_to_regex(regex_pattern_string, user_pattern);
+
+    if (regcomp(regex, regex_pattern_buffer, REG_EXTENDED) != 0)
+    {
+        perror("Couldn't compile regex pattern");
+        return -1;
+    }
+
+    return 0;
+}
+
+static bool maildir_list_matches_pattern(const regex_t *pattern, const char *path)
+{
+    const char *maildir_subfolder = strstr(path, MAILDIR_ROOT);
+    if (!maildir_subfolder) return false;
+    maildir_subfolder += sizeof MAILDIR_ROOT - 1;
+    if (*maildir_subfolder == 0) return true;
+    maildir_subfolder++; // excluding "/"
+
+    regmatch_t matches;
+    if (regexec(pattern, maildir_subfolder, 1, &matches, 0) == 0)
+    {
+        return true;
+    }
+
+    return false;
+}
+
+static bool is_relevant_entry(const struct dirent *user_entry)
+{
+    if (strcmp(user_entry->d_name, ".") == 0 || strcmp(user_entry->d_name, "..") == 0)
+        return false;
+
+    for (int i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
+    {
+        if (strcmp(user_entry->d_name, MAILDIR_FOLDERS[i]) == 0)
+            return false;
+    }
+
+    return true;
+}
+
+static int maildir_list_traverse_maildir(const Session *session,
+                                         const char *path,
+                                         const regex_t *pattern,
+                                         enum FolderAttributes *attr,
+                                         const size_t rec_depth)
 {
     if (rec_depth >= MAX_REC_DEPTH) return -1;
 
-    int retval = 0;
-
     DIR *dir;
-    struct dirent *user_entry;
-    if ((dir = opendir(path)) == NULL)
-    {
-        fprintf(stderr, "Couldn't open Maildir\n");
-        retval = -2;
-        goto END;
-    }
+    open_folder(dir, path, -2);
 
-    enum TraversalAttributes folder_attr = TRAVERSAL_HAS_NO_CHILDREN;
+    *attr = TRAVERSAL_HAS_NO_CHILDREN;
+
+    bool has_subfolder = false;
+
+    struct dirent *user_entry;
     while ((user_entry = readdir(dir)))
     {
-        if (strncmp(user_entry->d_name, ".", 1) == 0 || strncmp(user_entry->d_name, "..", 2) == 0)
-            continue;
-        for (int i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
-        {
-            if (strncmp(user_entry->d_name, MAILDIR_FOLDERS[i], sizeof MAILDIR_FOLDERS[i] - 1) == 0)
-                goto SKIP;
-        }
-        char full_path[BUFFER_SIZE];
+        if(!is_relevant_entry(user_entry)) continue;
+
+        char full_path[BUFFER_SIZE] = {0};
         snprintf(full_path, BUFFER_SIZE, "%s/%s", path, user_entry->d_name);
+
         struct stat file_stat;
         if (stat(full_path, &file_stat) == -1) //get file attributes
         {
@@ -122,44 +212,53 @@ static int traverse_maildir(const Session *session, const char *path, const bool
             continue;
         }
 
-        if (S_ISDIR(file_stat.st_mode))
+        if(!S_ISDIR(file_stat.st_mode)) continue;
+
+        has_subfolder = true;
+
+        maildir_list_traverse_maildir(session, full_path, pattern, attr, rec_depth + 1);
+        if (maildir_list_matches_pattern(pattern, full_path))
         {
-            folder_attr = TRAVERSAL_HAS_CHILDREN;
-            if (recursive)
-            {
-                traverse_maildir(session, full_path, recursive, rec_depth + 1);
-            }
+            maildir_list_notify_client(session, *attr, full_path);
         }
-
-    SKIP:
-        ; //mandatory
     }
-    list_notify_client(session, folder_attr, path);
 
-END:
-    if (closedir(dir) < 0)
+    if (has_subfolder)
     {
-        fprintf(stderr, "Couldn't close Maildir\n");
-        retval = -3;
+        *attr = TRAVERSAL_HAS_CHILDREN;
     }
-    return retval;
-}
 
+    close_folder(dir, -3);
+
+    return 0;
+}
 
 static int list_select_traversal_mode(const Session *session, const char *path, const char *pattern)
 {
     lock_mutex(-1);
     int retval = 0;
+
+    regex_t regex_pattern;
+    if (maildir_list_build_regex_pattern(&regex_pattern, pattern) < 0)
+    {
+        retval = -2;
+        goto end;
+    }
+
+    enum FolderAttributes attr;
     if (strchr(pattern, '*')) //Recursively matches everything
     {
-        retval = traverse_maildir(session, path, true, 0);
+        retval = maildir_list_traverse_maildir(session, path, &regex_pattern, &attr, 0);
     }
     else if (strchr(pattern, '%') || *pattern == 0) //Stay on the same level
     {
-        retval = traverse_maildir(session, path, false, 0);
+        retval = maildir_list_traverse_maildir(session, path, &regex_pattern, &attr, MAX_REC_DEPTH - 2);
     }
 
-    unlock_mutex(-2);
+    regfree(&regex_pattern);
+
+    end:
+    unlock_mutex(-3);
 
     return retval;
 }
