@@ -15,6 +15,9 @@ In minimalistic IMAP-Server written in C, with following feature subset:
 - SEARCH
 - CAPABILITY
 
+> [!WARNING]  
+> Ensure \crlf email endings!
+
 ### LOGIN
 ```bash
   <tag> LOGIN <email> <password>
