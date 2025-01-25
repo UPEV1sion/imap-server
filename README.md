@@ -1,6 +1,6 @@
 # IMAP-Server
 
-In minimalistic IMAP-Server written in C.
+In minimalistic IMAP-Server written in C, with following feature subset:
 
 ## Feature-Overview
 
@@ -16,27 +16,27 @@ In minimalistic IMAP-Server written in C.
 - CAPABILITY
 
 ### LOGIN
-```
-<tag> LOGIN <email> <password>
+```bash
+  <tag> LOGIN <email> <password>
 ```
 
 ### LOGOUT
-```
-<tag> LOGOUT
+```bash
+  <tag> LOGOUT
 ```
 
 ### CREATE
 
 creates an subfolder of INBOX.
-```
-<tag> CREATE <subfolder of INBOX>
+```bash
+  <tag> CREATE <subfolder of INBOX>
 ```
 
 ### LIST 
 
 lists all folders with its attributes according to the arguments.
-```
-<tag> LIST <reference> <pattern>
+```bash
+  <tag> LIST <reference> <pattern>
 ```
 reference: a subfolder, where the search should originate.
 
@@ -51,8 +51,8 @@ wildcards:
 
 controls the flags of the emails.
 
-```
-<tag> STORE <message-set> <action> (\<flag 1> \<flag 2> ...)
+```bash
+  <tag> STORE <message-set> <action> (\<flag 1> \<flag 2> ...)
 ```
 message-set:
 the number of messages, sorted ascending by last modified.
@@ -75,21 +75,21 @@ flags:
 ### EXPUNGE
 
 Deletes all messages marked as deleted.
-```
-<tag> EXPUNGE
+```bash
+  <tag> EXPUNGE
 ```
 
 
 ### SELECT
 selects a mailbox.
-```
-<tag> SELECT <mailbox>
+```bash
+  <tag> SELECT <mailbox>
 ```
 
 ### FETCH 
 fetches a specific part of an email according to its arguments.
-```
-<tag> FETCH <message-set> <data-item>
+```bash
+  <tag> FETCH <message-set> <data-item>
 ```
 
 data-item:
@@ -99,14 +99,14 @@ data-item:
 - BODY[HEADER.FIELDS (<header 1> <header 2> ...)]: only the specified headers of the email
 - BODY[HEADER.FIELDS.NOT (<header 1> <header 2> ...)]: the complementary headers of the specified
 - BODY[TEXT]: the plaintext of the email
-- BODY[<number>]: the specified mime part of the message
+- BODY[\<number>]: the specified mime part of the message
 
 
 ### SEARCH
 searches after specified arguments and returns the message numbers
 
-```
-<tag> SEARCH <search-token> "optional-argument"
+```bash
+  <tag> SEARCH <search-token> "optional-argument"
 ```
 
 search-tokens:

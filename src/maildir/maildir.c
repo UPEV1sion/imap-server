@@ -392,7 +392,7 @@ static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_
             continue;
         }
 
-        if (S_ISREG(file_stat.st_mode))
+        if (S_ISREG(file_stat.st_mode)) //TODO refactor
         {
             current_email->timestamp = file_stat.st_mtim.tv_sec;
             if (retrieve_email_id(current_email->id, user_entry->d_name) != 0)
@@ -1074,7 +1074,7 @@ static int fetch_body_mime_extract_mime_part(const string_t boundary, char **mim
 // Somehow strtok_r and REGEX fails with this task. So manual it is...
 // PS: I hate this too...
 // Refactoring is left as an exercise for the reader :)
-static int fetch_body_mime_rec_retrieve_mime_part(const Session *session, //TODO fixme
+static int fetch_body_mime_rec_retrieve_mime_part(const Session *session,
                                                   const char *email_content,
                                                   const size_t mime_part,
                                                   const string_t *mime_part_buffer,
