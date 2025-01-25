@@ -1194,6 +1194,8 @@ int fetch_body_handle_text(const Session *session, Email *email, const size_t em
         if (send_response(session, response_buffer) < 0) return -4;
     }
 
+    free(email_content.str);
+
     return -5;
 }
 
