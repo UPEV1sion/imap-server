@@ -152,14 +152,14 @@ static int maildir_list_build_regex_pattern(regex_t *regex, const char *user_pat
 
 static bool maildir_list_matches_pattern(const regex_t *pattern, const char *path)
 {
-    const char *maildir_subfolder = strstr(path, MAILDIR_ROOT);
-    if (!maildir_subfolder) return false;
-    maildir_subfolder += sizeof MAILDIR_ROOT - 1;
-    if (*maildir_subfolder == 0) return true;
-    maildir_subfolder++; // excluding "/"
+//    const char *maildir_subfolder = strstr(path, MAILDIR_ROOT);
+//    if (!maildir_subfolder) return false;
+//    maildir_subfolder += sizeof MAILDIR_ROOT - 1;
+//    if (*maildir_subfolder == 0) return true;
+//    maildir_subfolder++; // excluding "/"
 
     regmatch_t matches;
-    if (regexec(pattern, maildir_subfolder, 1, &matches, 0) == 0)
+    if (regexec(pattern, path, 1, &matches, 0) == 0)
     {
         return true;
     }
@@ -216,7 +216,7 @@ static int maildir_list_traverse_maildir(const Session *session,
         has_subfolder = true;
 
         maildir_list_traverse_maildir(session, full_path, pattern, attr, rec_depth + 1);
-        if (maildir_list_matches_pattern(pattern, full_path))
+        if (maildir_list_matches_pattern(pattern, user_entry->d_name) && rec_depth < MAX_REC_DEPTH - 1) // Don't report the last level
         {
             maildir_list_notify_client(session, *attr, full_path);
         }

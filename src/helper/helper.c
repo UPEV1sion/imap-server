@@ -176,7 +176,7 @@ char* strcasestr(const char *restrict haystack, const char *restrict needle)
 
 bool is_regex_special_char(const char c)
 {
-    char special_chars[] = {'.', '[', ']', '^', '$', '*', '+', '?', '{', '}', '(', ')', '|', '\\'};
+    const char special_chars[] = {'.', '[', ']', '^', '$', '*', '+', '?', '{', '}', '(', ')', '|', '\\'};
     for (int i = 0; i < sizeof special_chars / sizeof special_chars[0]; ++i) {
         if(c == special_chars[i]) return true;
     }
