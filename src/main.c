@@ -12,7 +12,6 @@
 // Created by escha on 30.12.2024.
 //
 
-
 static void cleanup(void)
 {
     cleanup_server();

@@ -10,10 +10,7 @@
 string_t read_email_headers(const Email *email, const char *path)
 {
     char filepath[BUFFER_SIZE];
-    const string_t filepath_str = {
-        .str = filepath,
-        .len = BUFFER_SIZE - 1
-    };
+    const string_t filepath_str = {.str = filepath, .len = BUFFER_SIZE - 1};
     if (construct_mail_path(filepath_str, email, path) < 0) return STRING_T_ERROR_DUMMY;
 
     string_t email_content;
@@ -27,7 +24,7 @@ string_t read_email_headers(const Email *email, const char *path)
         return STRING_T_ERROR_DUMMY;
     }
     header_end += 2;
-    *header_end       = 0;
+    *header_end = 0;
     email_content.len = header_end - email_content.str;
 
     return email_content;
@@ -36,10 +33,7 @@ string_t read_email_headers(const Email *email, const char *path)
 string_t read_email_body(const Email *email, const char *path)
 {
     char filepath[BUFFER_SIZE];
-    const string_t filepath_str = {
-        .str = filepath,
-        .len = BUFFER_SIZE - 1
-    };
+    const string_t filepath_str = {.str = filepath, .len = BUFFER_SIZE - 1};
     if (construct_mail_path(filepath_str, email, path) < 0) return STRING_T_ERROR_DUMMY;
 
     string_t email_content;
@@ -66,10 +60,7 @@ string_t read_email_body(const Email *email, const char *path)
 
     body_ptr[body_len] = 0;
 
-    const string_t ret = {
-        .str = body_ptr,
-        body_len
-    };
+    const string_t ret = {.str = body_ptr, body_len};
 
     return ret;
 }
@@ -77,10 +68,7 @@ string_t read_email_body(const Email *email, const char *path)
 string_t read_whole_email(const Email *email, const char *path)
 {
     char filepath[BUFFER_SIZE];
-    const string_t filepath_str = {
-        .str = filepath,
-        .len = BUFFER_SIZE - 1
-    };
+    const string_t filepath_str = {.str = filepath, .len = BUFFER_SIZE - 1};
     if (construct_mail_path(filepath_str, email, path) < 0) return STRING_T_ERROR_DUMMY;
 
     string_t email_content;
@@ -109,9 +97,5 @@ int construct_mail_path(const string_t buffer, const Email *email, const char *p
 {
     char flag_buffer[FLAG_COUNT + 1] = {0};
     construct_flag_str(email, flag_buffer);
-    return snprintf(buffer.str, buffer.len, FORMAT_STR_MAILDIR,
-                    path,
-                    email->dir,
-                    email->id,
-                    flag_buffer);
+    return snprintf(buffer.str, buffer.len, FORMAT_STR_MAILDIR, path, email->dir, email->id, flag_buffer);
 }

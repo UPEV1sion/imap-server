@@ -1,14 +1,14 @@
 #include "server.h"
 
 #include <limits.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <sys/socket.h>
 #include <netinet/in.h>
 #include <pthread.h>
-#include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include "../maildir/maildir.h"
 
@@ -48,8 +48,7 @@
 /*---------Server:Internal---------*/
 static pthread_t server_thread_id;
 
-enum
-{
+enum {
     QUEUE_SIZE = 5,
 };
 
@@ -133,10 +132,10 @@ int complete_command(const Session *session, const char *opt_args, const char *c
 
 static int handle_login(Session *session, char *tok[MAX_TOK])
 {
-    //TODO validate credentials
+    // TODO validate credentials
 
     const char *start_username = tok[2];
-    char *end_username         = strstr(start_username, "@");
+    char *end_username = strstr(start_username, "@");
     if (end_username == NULL) return -1;
     *end_username = 0;
     strncpy(session->username, start_username, MAX_USER_LEN);
@@ -173,7 +172,6 @@ static int handle_not_logged_in_state(const char *command, Session *session, cha
     {
         return send_syntax_error(session, command);
     }
-
 
     return ret;
 }
@@ -253,7 +251,6 @@ static int handle_full_privileged_state(const char *command, const Session *sess
         return send_syntax_error(session, command);
     }
 
-
     return ret;
 }
 
@@ -262,23 +259,22 @@ static int handle_input(char *input, Session *session)
     char *tok[MAX_TOK] = {NULL};
     if (tokenize_string(tok, input) != 0) return -1;
 
-    const char *tag     = tok[0];
+    const char *tag = tok[0];
     const char *command = tok[1];
     strncpy(session->current_tag, tag, MAX_TAG_SIZE);
     session->current_tag[MAX_TAG_SIZE - 1] = 0;
 
-    int ret; //TODO refactor to make it more concise...
+    int ret; // TODO refactor to make it more concise...
     if ((ret = handle_not_logged_in_state(command, session, tok)) <= 0) return ret;
 
     if ((ret = handle_not_selected_state(command, session, tok)) <= 0) return ret;
 
     if ((ret = handle_full_privileged_state(command, session, tok)) <= 0) return ret;
 
-
     return 0;
 }
 
-static void* handle_client(void *arg)
+static void *handle_client(void *arg)
 {
     Session session;
     memcpy(&session, arg, sizeof(Session));
@@ -289,13 +285,13 @@ static void* handle_client(void *arg)
     {
         fprintf(stderr, "Failed to send greet");
         close(session.sock);
-        return (void *) 1;
+        return (void *)1;
     }
 
     for (;;)
     {
         char buffer[BUFFER_SIZE] = {0};
-        if (recv(session.sock, buffer, BUFFER_SIZE, 0) < 0) //TODO timeout?
+        if (recv(session.sock, buffer, BUFFER_SIZE, 0) < 0) // TODO timeout?
         {
             perror("Couldn't read");
             break;
@@ -312,10 +308,10 @@ static void init_session(Session *session)
     session->timestamp = time(NULL);
 }
 
-static void* accept_incoming(void *arg)
+static void *accept_incoming(void *arg)
 {
-    //TODO thread pool (no prio)
-    const int sock = *(int *) arg;
+    // TODO thread pool (no prio)
+    const int sock = *(int *)arg;
     free(arg);
 
     for (;;)
@@ -344,23 +340,18 @@ static void* accept_incoming(void *arg)
         pthread_detach(session->thread_id);
     }
 
-    return (void*) -1;
+    return (void *)-1;
 }
-
 
 static void init_server(const ServerConfig config)
 {
     int sock;
     assertmsg((sock = socket(AF_INET, SOCK_STREAM, 0)) != -1, "Couldn't create socket");
     int optval = 1;
-    assertmsg(setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof (int)) != -1, "Couldn't set options");
-    struct sockaddr_in server_addr =
-    {
-        .sin_family = AF_INET,
-        .sin_port = htons(config.port),
-        .sin_addr.s_addr = htons(config.address.ip_address)
-    };
-    assertmsg(bind(sock, (struct sockaddr*) &server_addr, sizeof (struct sockaddr)) != -1, "Couldn't bind socket");
+    assertmsg(setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(int)) != -1, "Couldn't set options");
+    struct sockaddr_in server_addr = {
+        .sin_family = AF_INET, .sin_port = htons(config.port), .sin_addr.s_addr = htons(config.address.ip_address)};
+    assertmsg(bind(sock, (struct sockaddr *)&server_addr, sizeof(struct sockaddr)) != -1, "Couldn't bind socket");
     assertmsg(listen(sock, QUEUE_SIZE) != -1, "Couldn't set queue");
 
     int *sock_ptr = malloc(sizeof(int));

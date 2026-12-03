@@ -1,8 +1,8 @@
 #pragma once
 
 #include <netinet/in.h>
-#include <stdbool.h>
 #include <pthread.h>
+#include <stdbool.h>
 
 #include "../helper/helper.h"
 
@@ -10,26 +10,22 @@
 // Created by escha on 30.12.2024.
 //
 
-enum
-{
+enum {
     MAX_TAG_SIZE = 128,
     MAX_USER_LEN = 256,
 };
 
-union IPv4Address
-{
+union IPv4Address {
     uint32_t ip_address;
     uint8_t blocks[4];
 };
 
-typedef struct
-{
+typedef struct {
     union IPv4Address address;
     in_port_t port;
 } ServerConfig;
 
-typedef struct
-{
+typedef struct {
     int sock;
     pthread_t thread_id;
     char username[MAX_USER_LEN];

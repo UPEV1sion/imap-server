@@ -4,8 +4,8 @@
 // Created by escha on 21.01.25.
 //
 
-#include "helper.h"
 #include "../maildir/maildirdef.h"
+#include "helper.h"
 
 string_t read_email_headers(const Email *email, const char *path);
 string_t read_email_body(const Email *email, const char *path);

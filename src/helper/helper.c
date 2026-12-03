@@ -7,9 +7,9 @@
 #include <ctype.h>
 #include <errno.h>
 #include <regex.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stddef.h>
 
 long long parse_unsigned_number(const char *str, const size_t upper_bound)
 {
@@ -23,7 +23,7 @@ long long parse_unsigned_number(const char *str, const size_t upper_bound)
         return ERR_NULL_STR;
     }
 
-    if (errno == ERANGE || temp < 0 || (size_t) temp > upper_bound)
+    if (errno == ERANGE || temp < 0 || (size_t)temp > upper_bound)
     {
         errno = ERANGE;
         perror("strtol");
@@ -39,29 +39,29 @@ long long parse_unsigned_number(const char *str, const size_t upper_bound)
     return temp;
 }
 
-//char* parse_email_id(char *email)
+// char* parse_email_id(char *email)
 //{
-//    char *save_ptr;
+//     char *save_ptr;
 //
-//    const char *tok = strtok_r(email, "\r\n", &save_ptr);
-//    while (tok)
-//    {
-//        if (strncmp(tok, "Message-ID", 10) == 0)
-//        {
-//            const char *start_id   = strstr(tok, "<") + 1;
-//            const char *end_id     = strstr(tok, "@");
-//            const ptrdiff_t id_len = end_id - start_id;
-//            char *ret              = strndup(start_id, id_len);
-//            if (!ret) return NULL;
+//     const char *tok = strtok_r(email, "\r\n", &save_ptr);
+//     while (tok)
+//     {
+//         if (strncmp(tok, "Message-ID", 10) == 0)
+//         {
+//             const char *start_id   = strstr(tok, "<") + 1;
+//             const char *end_id     = strstr(tok, "@");
+//             const ptrdiff_t id_len = end_id - start_id;
+//             char *ret              = strndup(start_id, id_len);
+//             if (!ret) return NULL;
 //
-//            return ret;
-//        }
+//             return ret;
+//         }
 //
-//        tok = strtok_r(NULL, "\r\n", &save_ptr);
-//    }
+//         tok = strtok_r(NULL, "\r\n", &save_ptr);
+//     }
 //
-//    return NULL;
-//}
+//     return NULL;
+// }
 
 int tokenize_string(char *tok[MAX_TOK], char *input)
 {
@@ -82,7 +82,8 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
     regex_t regex;
     regmatch_t matches[2];
 
-    if (regcomp(&regex, "[\"(]([^\"]*)[\")]|\\S+", REG_EXTENDED)) //Match anything enclosed in "" or (); or split at space
+    if (regcomp(&regex, "[\"(]([^\"]*)[\")]|\\S+",
+                REG_EXTENDED)) // Match anything enclosed in "" or (); or split at space
     {
         fprintf(stderr, "Regex compilation failed!");
         return -2;
@@ -93,14 +94,14 @@ int tokenize_string(char *tok[MAX_TOK], char *input)
         if (matches[1].rm_so >= 0) // for the content of "" and () part
         {
             input[matches[1].rm_eo] = 0;
-            tok[i++]                = input + matches[1].rm_so;
+            tok[i++] = input + matches[1].rm_so;
             if (i >= MAX_TOK) break;
             input += matches[1].rm_eo + 2;
         }
         else
         {
             input[matches[0].rm_eo] = 0;
-            tok[i++]                = input + matches[0].rm_so;
+            tok[i++] = input + matches[0].rm_so;
             if (i >= MAX_TOK) break;
             input += matches[0].rm_eo + 1;
         }
@@ -128,7 +129,7 @@ string_t read_whole_file(const char *filepath)
         perror("malloc");
         return STRING_T_ERROR_DUMMY;
     }
-    if (fread(buffer, sizeof(char), size, f) != (size_t) size)
+    if (fread(buffer, sizeof(char), size, f) != (size_t)size)
     {
         fprintf(stderr, "fread failed");
         free(buffer);
@@ -139,10 +140,7 @@ string_t read_whole_file(const char *filepath)
 
     fclose(f);
 
-    const string_t ret = {
-        .str = buffer,
-        .len = size
-    };
+    const string_t ret = {.str = buffer, .len = size};
 
     return ret;
 }
@@ -153,9 +151,9 @@ string_t read_whole_file(const char *filepath)
  * @param needle
  * @return
  */
-char* strcasestr(const char *restrict haystack, const char *restrict needle)
+char *strcasestr(const char *restrict haystack, const char *restrict needle)
 {
-    if (*needle == 0) return (char *) haystack;
+    if (*needle == 0) return (char *)haystack;
 
     for (; *haystack; ++haystack)
     {
@@ -168,7 +166,7 @@ char* strcasestr(const char *restrict haystack, const char *restrict needle)
             n++;
         }
 
-        if (*n == 0) return (char *) haystack;
+        if (*n == 0) return (char *)haystack;
     }
 
     return NULL;
@@ -177,8 +175,9 @@ char* strcasestr(const char *restrict haystack, const char *restrict needle)
 bool is_regex_special_char(const char c)
 {
     const char special_chars[] = {'.', '[', ']', '^', '$', '*', '+', '?', '{', '}', '(', ')', '|', '\\'};
-    for (size_t i = 0; i < sizeof special_chars / sizeof special_chars[0]; ++i) {
-        if(c == special_chars[i]) return true;
+    for (size_t i = 0; i < sizeof special_chars / sizeof special_chars[0]; ++i)
+    {
+        if (c == special_chars[i]) return true;
     }
 
     return false;
