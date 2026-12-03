@@ -23,15 +23,15 @@
 #define SERVER_GREET_MESSAGE "* OK [%s] IMAP/POP3 ready - server1"
 #define SERVER_USERNAME "+ VXNlcm5hbWU6"
 #define SERVER_PASSWORD "+ UGFzc3dvcmQ6"
-#define SERVER_LOGIN_OK "%s OK [%s] logged in"
-#define SERVER_COMMAND_COMPLETED "%s OK %s%s completed"
+#define SERVER_LOGIN_OK SV_FMT" OK [%s] logged in"
+#define SERVER_COMMAND_COMPLETED SV_FMT" OK %s%s completed"
 #define SERVER_LOGOUT "* BYE IMAP4rev1 server terminating connection\r\n%s OK LOGOUT completed"
 
 /*---------Server:Error-Codes---------*/
-#define SERVER_COMMAND_ERROR "%s BAD [%s] not allowed in current state"
-#define SERVER_SYNTAX_ERROR "%s BAD Syntax error in [%s] command"
-#define SERVER_NOT_IMPLEMENTED_ERROR "%s BAD %s not implemented"
-#define SERVER_UNSUCCESSFUL_ERROR "%s NO %s failed"
+#define SERVER_COMMAND_ERROR SV_FMT" BAD [%s] not allowed in current state"
+#define SERVER_SYNTAX_ERROR SV_FMT" BAD Syntax error in [%s] command"
+#define SERVER_NOT_IMPLEMENTED_ERROR SV_FMT" BAD %s not implemented"
+#define SERVER_UNSUCCESSFUL_ERROR SV_FMT" NO %s failed"
 
 /*---------Client---------*/
 #define CLIENT_LOGIN "LOGIN"
@@ -65,10 +65,13 @@ static int send_greet(const Session *session)
 
 static int send_capabilities(const Session *session, char *tok[MAX_TOK])
 {
-    // TODO
+    (void) session;
+    (void) tok;
+    /* TODO
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, "%s %s * %s", tok[0], tok[1], SERVER_CAPABILITIES);
     if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
+    */
 
     return 0;
 }
@@ -88,12 +91,12 @@ int send_response(const Session *session, StringView response)
     return 0;
 }
 
-/* TODO convert to string view formating
+// TODO convert to string view formating
 static int send_syntax_error(const Session *session, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_SYNTAX_ERROR, session->current_tag_, command);
-    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_SYNTAX_ERROR, SV_ARG(session->current_tag_), command);
+    // if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
@@ -101,8 +104,8 @@ static int send_syntax_error(const Session *session, const char *command)
 static int send_error_not_privileged(const Session *session, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_ERROR, session->current_tag_, command);
-    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_ERROR, SV_ARG(session->current_tag_), command);
+    // if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
@@ -110,8 +113,8 @@ static int send_error_not_privileged(const Session *session, const char *command
 static int send_error_not_implemented(const Session *session, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_NOT_IMPLEMENTED_ERROR, session->current_tag_, command);
-    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_NOT_IMPLEMENTED_ERROR, SV_ARG(session->current_tag_), command);
+    // if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
@@ -119,8 +122,8 @@ static int send_error_not_implemented(const Session *session, const char *comman
 static int send_unsuccessful_error(const Session *session, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_UNSUCCESSFUL_ERROR, session->current_tag_, command);
-    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_UNSUCCESSFUL_ERROR, SV_ARG(session->current_tag_), command);
+    // if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
@@ -128,15 +131,16 @@ static int send_unsuccessful_error(const Session *session, const char *command)
 int complete_command(const Session *session, const char *opt_args, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_COMPLETED, session->current_tag_, opt_args, command);
-    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_COMPLETED, SV_ARG(session->current_tag_), opt_args, command);
+    // if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
-*/
 
 static int handle_login(Session *session, char *tok[MAX_TOK])
 {
+    (void) session;
+    (void) tok;
     /* TODO
     const char *start_username = tok[2];
     char *end_username = strstr(start_username, "@");
@@ -144,10 +148,10 @@ static int handle_login(Session *session, char *tok[MAX_TOK])
     *end_username = 0;
     strncpy(session->username, start_username, MAX_USER_LEN);
     session->username[MAX_USER_LEN - 1] = 0;
-    */
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_LOGIN_OK, tok[0], SERVER_CAPABILITIES);
     if (send_response(session, sv_from_cstr(buffer)) < 0) return -2;
+    */
 
     session->logged_in = true;
 

@@ -17,7 +17,7 @@ enum {
 };
 
 #define MAILDIR_ROOT "Maildir"
-#define FORMAT_STR_MAILDIR "%s/%s/%s;"
+#define FORMAT_STR_MAILDIR SV_FMT"/"SV_FMT"/"SV_FMT";"
 
 extern const char *MAILDIR_FOLDERS[3];
 extern const char *RELEVANT_MAILDIR_FOLDERS[2];
@@ -66,8 +66,8 @@ static const struct Flag MAIL_FLAGS[] = {[FLAG_ANSWERED] = {'A', "\\Answered", "
                                          [FLAG_DELETE] = {'T', "\\Deleted", "DELETED"}};
 
 typedef struct {
-    char dir[DIR_NAME_LEN + 1];
-    char id[MAX_FILE_NAME];
+    StringView dir;
+    StringView id;
     time_t timestamp;
     enum EmailFlags flags;
 } Email;

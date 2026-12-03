@@ -7,8 +7,9 @@
 #include <assert.h>
 #include <ctype.h>
 #include <stdio.h>
+#include <stdarg.h>
 
-#include "da.h"
+#include "arena.h"
 
 // #################### DYNAMIC ARRAYS #################### 
 
@@ -133,7 +134,8 @@ StringView sv_chop_by_str(StringView *sv, const char *str);
 StringView sv_trim(StringView sv);
 StringView sv_take_while(StringView *sv, int (*p)(int));
 StringView sv_drop_while(StringView *sv, int (*p)(int));
-bool sv_contains(StringView sv, char c);
+bool sv_contains_char(StringView sv, char c);
+bool sv_contains_str(StringView sv, const char *str);
 
 #endif // DA_H_
 
@@ -141,11 +143,11 @@ bool sv_contains(StringView sv, char c);
 
 #define DA__ALPH_SIZE 256
 
-StringBuilder sb_from_cstr(const char *str)
+StringBuilder sb_from_cstr(Arena *arena, const char *str)
 {
     const size_t len = strlen(str);
     StringBuilder sb = {0};
-    da_append_many(&sb, str, len);
+    da_append_many(arena, &sb, str, len);
     return sb;
 }
 
@@ -158,17 +160,17 @@ char* cstr_from_sv(Arena *arena, StringView sv)
     return ret;
 }
 
-StringBuilder sb_from_sv(const StringView sv)
+StringBuilder sb_from_sv(Arena *arena, const StringView sv)
 {
     StringBuilder sb = {0};
-    da_append_many(&sb, sv.str, sv.len);
+    da_append_many(arena, &sb, sv.str, sv.len);
     return sb;
 }
 
-StringBuilder sb_from_file(const char *path)
+StringBuilder sb_from_file(Arena *arena, const char *path)
 {
     StringBuilder sb = {0};
-    if(sb_append_file(&sb, path) < 0)
+    if(sb_append_file(arena, &sb, path) < 0)
     {
         sb_free(&sb);
         memset(&sb, 0, sizeof(StringBuilder));
@@ -201,10 +203,10 @@ err:
     return -1;
 }
 
-void sb_append(StringBuilder *sb, const char *str)
+void sb_append(Arena *arena, StringBuilder *sb, const char *str)
 {
     const size_t len = strlen(str);
-    da_append_many(sb, str, len);
+    da_append_many(arena, sb, str, len);
 }
 
 int sb_appendf(Arena *arena, StringBuilder *sb, const char *fmt, ...)
@@ -383,9 +385,14 @@ StringView sv_drop_while(StringView *sv, int (*p)(int))
     return ret;
 }
 
-bool sv_contains(StringView sv, char c)
+bool sv_contains_char(StringView sv, char c)
 {
-    return memmem(sv.str, sv.len, c, sizeof(c)) != NULL;
+    return memmem(sv.str, sv.len, &c, sizeof(c)) != NULL;
+}
+
+bool sv_contains_str(StringView sv, const char *str)
+{
+    return memmem(sv.str, sv.len, str, strlen(str)) != NULL;
 }
 
 #endif // DA_IMPLEMENTATION

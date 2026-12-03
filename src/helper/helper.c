@@ -39,46 +39,6 @@ long long parse_unsigned_number(const char *str, const size_t upper_bound)
     return temp;
 }
 
-int tokenize_string(, char *input)
-{
-
-    return 0;
-}
-
-string_t read_whole_file(const char *filepath)
-{
-    FILE *f;
-    if ((f = fopen(filepath, "r")) == NULL)
-    {
-        perror("fopen");
-        return STRING_T_ERROR_DUMMY;
-    }
-
-    fseek(f, 0, SEEK_END);
-    const long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char *buffer = malloc(size + 1);
-    if (buffer == NULL)
-    {
-        perror("malloc");
-        return STRING_T_ERROR_DUMMY;
-    }
-    if (fread(buffer, sizeof(char), size, f) != (size_t)size)
-    {
-        fprintf(stderr, "fread failed");
-        free(buffer);
-        fclose(f);
-        return STRING_T_ERROR_DUMMY;
-    }
-    buffer[size] = 0;
-
-    fclose(f);
-
-    const string_t ret = {.str = buffer, .len = size};
-
-    return ret;
-}
-
 /**
  * @brief The new standard C function :)
  * @param haystack

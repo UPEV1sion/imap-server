@@ -2,85 +2,45 @@
 #include <string.h>
 
 #include "maildir_helper.h"
+#include "da.h"
 
 //
 // Created by escha on 21.01.25.
 //
 
-int read_email_headers(Arena *arena, const Email *email, StringView path, Stringview *content)
+int read_email_headers(Arena *arena, const Email *email, StringView path, StringView *content)
 {
-    char filepath[BUFFER_SIZE];
-    const string_t filepath_str = {.str = filepath, .len = BUFFER_SIZE - 1};
-    if (construct_mail_path(filepath_str, email, path) < 0) return STRING_T_ERROR_DUMMY;
+    if(read_whole_email(arena, email, path, content) != 0) return 1;
+    if((*content = sv_chop_by_str(content, "\r\n\r\n")).len == 0) return 1;
 
-    string_t email_content;
-    if ((email_content = read_whole_file(filepath)).str == NULL) return STRING_T_ERROR_DUMMY;
-
-    char *header_end = strstr(email_content.str, "\r\n\r\n");
-    if (!header_end)
-    {
-        fprintf(stderr, "Invalid line endings!");
-        free(email_content.str);
-        return STRING_T_ERROR_DUMMY;
-    }
-    header_end += 2;
-    *header_end = 0;
-    email_content.len = header_end - email_content.str;
-
-    return email_content;
+    return 0;
 }
 
-int read_email_body(Arena *arena, const Email *email, StringView path, Stringview *content)
+int read_email_body(Arena *arena, const Email *email, StringView path, StringView *content)
 {
-    char filepath[BUFFER_SIZE];
-    const string_t filepath_str = {.str = filepath, .len = BUFFER_SIZE - 1};
-    if (construct_mail_path(filepath_str, email, path) < 0) return STRING_T_ERROR_DUMMY;
+    if(read_whole_email(arena, email, path, content) != 0) return 1;
+    if(sv_chop_by_str(content, "\r\n\r\n").len == 0) return 1;
 
-    string_t email_content;
-    if ((email_content = read_whole_file(filepath)).str == NULL) return STRING_T_ERROR_DUMMY;
-
-    char *header_end = strstr(email_content.str, "\r\n\r\n");
-    if (!header_end)
-    {
-        free(email_content.str);
-        return STRING_T_ERROR_DUMMY;
-    }
-
-    const size_t body_len = strlen(header_end);
-
-    char *body_ptr = malloc(body_len + 1);
-    if (!body_ptr)
-    {
-        free(email_content.str);
-        return STRING_T_ERROR_DUMMY;
-    }
-
-    memcpy(body_ptr, header_end, body_len);
-    free(email_content.str);
-
-    body_ptr[body_len] = 0;
-
-    const string_t ret = {.str = body_ptr, body_len};
-
-    return ret;
+    return 0;
 }
 
 int read_whole_email(Arena *arena, const Email *email, StringView path, StringView *content)
 {
-    char filepath[BUFFER_SIZE];
-    const string_t filepath_str = {.str = filepath, .len = BUFFER_SIZE - 1};
-    if (construct_mail_path(filepath_str, email, path) < 0) return STRING_T_ERROR_DUMMY;
+    StringBuilder sb = {0};
+    construct_mail_path(arena, &sb, email, path);
+    if(sb.count == 0) return 1;
+    da_append(arena, &sb, 0);
 
-    string_t email_content;
-    if ((email_content = read_whole_file(filepath)).str == NULL) return STRING_T_ERROR_DUMMY;
+    StringBuilder email_content = sb_from_file(arena, sb.items);
+    if(email_content.count == 0) return 1;
+    *content = sv_from_sb(email_content);
 
-    return email_content;
+    return 0;
 }
 
 void construct_mail_path(Arena *arena, StringBuilder *sb, const Email *email, StringView path)
 {
-    construct_flag_str(email, flag_buffer);
-    sb_appendf(arena, sb, FORMAT_STR_MAILDIR, path, email->dir, email->id, flag_buffer);
+    sb_appendf(arena, sb, FORMAT_STR_MAILDIR, SV_ARG(path), SV_ARG(email->dir), SV_ARG(email->id));
     for (int i = 0; i < FLAG_COUNT; ++i)
     {
         const enum EmailFlags flag = (1 << i);

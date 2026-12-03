@@ -1,2 +1,2 @@
-#define DA_IMPLEMENTAION
+#define DA_IMPLEMENTATION
 #include "da.h"
