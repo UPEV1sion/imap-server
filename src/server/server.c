@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <string.h>
+#include <strings.h>
 
 #include "../maildir/maildir.h"
 
@@ -342,6 +343,8 @@ static void* accept_incoming(void *arg)
         }
         pthread_detach(session->thread_id);
     }
+
+    return (void*) -1;
 }
 
 

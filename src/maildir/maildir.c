@@ -13,6 +13,9 @@
 #include "../helper/helper.h"
 #include "../helper/maildir_helper.h"
 
+const char *MAILDIR_FOLDERS[3] = {"new", "cur", "tmp"};
+const char *RELEVANT_MAILDIR_FOLDERS[2] = {"new", "cur"};
+
 //TODO unique error codes
 
 //
@@ -108,7 +111,7 @@ static void maildir_list_convert_user_pattern_to_regex(const string_t buffer, co
     buffer.str[0] = '^';
     offset++;
 
-    for (int i = 0; i < buffer.len && user_pattern[i]; ++i)
+    for (size_t i = 0; i < buffer.len && user_pattern[i]; ++i)
     {
         if (user_pattern[i] == '*')
         {
@@ -172,7 +175,7 @@ static bool is_relevant_entry(const struct dirent *user_entry)
     if (strcmp(user_entry->d_name, ".") == 0 || strcmp(user_entry->d_name, "..") == 0)
         return false;
 
-    for (int i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
+    for (size_t i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
     {
         if (strcmp(user_entry->d_name, MAILDIR_FOLDERS[i]) == 0)
             return false;
@@ -304,7 +307,7 @@ int maildir_create(const Session *session, const char *subfolder_name)
 
     ret |= mkdir(subfolder_path,0700);
 
-    for (int i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
+    for (size_t i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
     {
         char maildir_folder[BUFFER_SIZE * 2];
         snprintf(maildir_folder, BUFFER_SIZE * 2, "%s/%s", subfolder_path, MAILDIR_FOLDERS[i]);
@@ -351,10 +354,14 @@ static int retrieve_flags_from_filename(enum EmailFlags *flags, const char *file
 
 static int retrieve_email_id(char *id, const char *file_name)
 {
-    id[MAX_FILE_NAME - 1] = 0;
-    char *after_id        = memccpy(id, file_name, ';', MAX_FILE_NAME - 2); //stops to copy as soons as ';' is found
-    if (after_id == NULL) return -1;
-    after_id[-1] = 0;
+    size_t len = strcspn(file_name, ";");
+
+    if (file_name[len] != ';' || len > MAX_FILE_NAME - 2) {
+        return -1;
+    }
+
+    memcpy(id, file_name, len);
+    id[len] = 0;
 
     return 0;
 }
@@ -428,7 +435,7 @@ END:
 static ssize_t retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
 {
     ssize_t mail_count = 0;
-    for (int i = 0; i < sizeof RELEVANT_MAILDIR_FOLDERS / sizeof RELEVANT_MAILDIR_FOLDERS[0]; ++i) // cur or tmp
+    for (size_t i = 0; i < sizeof RELEVANT_MAILDIR_FOLDERS / sizeof RELEVANT_MAILDIR_FOLDERS[0]; ++i) // cur or tmp
     {
         char current_mailbox[BUFFER_SIZE];
         snprintf(current_mailbox, BUFFER_SIZE, "%s/%s", path, RELEVANT_MAILDIR_FOLDERS[i]);
@@ -622,10 +629,11 @@ static ssize_t build_mail_context(EmailContext *context, char *message_set, cons
 {
     ssize_t mail_count;
     if ((mail_count = retrieve_mails(session->current_path, context->emails)) < 0) return mail_count;
+    // TODO
     context->message_count = parse_message_set(&context->message_nums, message_set, mail_count);
     //TODO more complex 2:4,7,10:*
 
-    if (mail_count < context->message_count)
+    if ((size_t) mail_count < context->message_count)
     {
         fprintf(stderr, "Message quantity too large!");
         return -2;
@@ -724,7 +732,7 @@ int maildir_expunge(const Session *session)
     lock_mutex(-1);
     int retval = 0;
 
-    for (int i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
+    for (size_t i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
     {
         char buffer[BUFFER_SIZE * 2];
         snprintf(buffer, BUFFER_SIZE * 2, "%s/%s", session->current_path, MAILDIR_FOLDERS[i]);
@@ -1065,7 +1073,7 @@ static int fetch_body_mime_extract_mime_part(const string_t boundary, char **mim
     if (!*mime_part_end) return -3;
 
     const ptrdiff_t mime_part_len = *mime_part_end - mime_part_start;
-    if (mime_part_len >= buffer.len) return -4;
+    if ((size_t) mime_part_len >= buffer.len) return -4;
     memcpy(buffer.str, mime_part_start, mime_part_len - 1);
 
     return 0;
@@ -1079,7 +1087,7 @@ static int fetch_body_mime_rec_retrieve_mime_part(const Session *session,
                                                   const size_t mime_part,
                                                   const string_t *mime_part_buffer,
                                                   const size_t current_rec_depth,
-                                                  int *mime_part_counter)
+                                                  size_t *mime_part_counter)
 {
     if (current_rec_depth >= MAX_REC_DEPTH || mime_part == 0) return -1;
 
@@ -1107,7 +1115,7 @@ static int fetch_body_mime_rec_retrieve_mime_part(const Session *session,
     if (!header_end) return -4;
     char *mime_part_end = header_end;
 
-    for (int mime_num = 1; mime_num <= mime_part; ++mime_num)
+    for (size_t mime_num = 1; mime_num <= mime_part; ++mime_num)
     {
         char mime_content[MAX_EMAIL_CONTENT_LEN] = {0};
         const string_t mime_content_str          = {
@@ -1139,12 +1147,13 @@ int fetch_body_handle_mime(const Session *session, Email *email, const size_t em
     // const size_t mime_part = *(size_t *) arg;
     ssize_t mime_part;
     if ((mime_part = parse_unsigned_number(arg, SSIZE_MAX)) < 0) return -3;
+    size_t mime_counter = 1;
     if (fetch_body_mime_rec_retrieve_mime_part(session,
                                                email_content.str,
                                                (size_t) mime_part,
                                                &mime_part_str,
                                                0,
-                                               &(int){1}) < 0)
+                                               &mime_counter) < 0)
         return -4;
 
 
@@ -1177,7 +1186,8 @@ int fetch_body_handle_text(const Session *session, Email *email, const size_t em
         .len = MAX_EMAIL_CONTENT_LEN -1
     };
 
-    if (fetch_body_mime_rec_retrieve_mime_part(session, email_content.str, 1, &buffer_str, 0, &(int) {1}) < 0 ) return -2;
+    size_t mime_counter = 1;
+    if (fetch_body_mime_rec_retrieve_mime_part(session, email_content.str, 1, &buffer_str, 0, &mime_counter) < 0 ) return -2;
 
     if (strstr(buffer_str.str, "Content-Type: text/plain;"))
     {
@@ -1215,7 +1225,7 @@ int fetch_handle_flags(const Session *session, Email *email, const size_t email_
 
 static int fetch_select_fetch_mode(const Session *session, EmailContext *context, const char *data_item)
 {
-    for (int i = 0; i < sizeof FETCH_DATA_ITEMS / sizeof FETCH_DATA_ITEMS[0]; ++i)
+    for (size_t i = 0; i < sizeof FETCH_DATA_ITEMS / sizeof FETCH_DATA_ITEMS[0]; ++i)
     {
         regex_t regex;
         regmatch_t matches[2];
@@ -1308,7 +1318,7 @@ static int maildir_search_transform_context_flags(EmailContext *context, const c
     {
         const size_t email_index   = context->message_nums[i] - 1;
         const Email *current_email = context->emails + email_index;
-        if (!negated && (current_email->flags & user_flag) || (negated && !(current_email->flags & user_flag))) // If it's not negated the email flags and the user one should have both one bit at same postion. If negated not.
+        if (!negated && ((current_email->flags & user_flag) || (negated && !(current_email->flags & user_flag)))) // If it's not negated the email flags and the user one should have both one bit at same postion. If negated not.
         {
             new_message_nums[new_message_count] = email_index + 1;
             new_message_count++;
@@ -1431,7 +1441,7 @@ static int maildir_search_transform_context(EmailContext *context, char **user_t
 
     for (int i = 0; i < MAX_TOK - 2 && user_tokens[i]; ++i)
     {
-        for (int token_num = 0; token_num < sizeof SEARCH_TOKENS / sizeof SEARCH_TOKENS[0]; ++token_num)
+        for (size_t token_num = 0; token_num < sizeof SEARCH_TOKENS / sizeof SEARCH_TOKENS[0]; ++token_num)
         // Jep O^2 here we go again... Might still be faster than Hashing for a Hash Map?
         {
             if (strcmp(user_tokens[i], SEARCH_TOKENS[token_num].token) == 0)

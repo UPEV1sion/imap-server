@@ -23,7 +23,7 @@ long long parse_unsigned_number(const char *str, const size_t upper_bound)
         return ERR_NULL_STR;
     }
 
-    if (errno == ERANGE || temp < 0 || temp > upper_bound)
+    if (errno == ERANGE || temp < 0 || (size_t) temp > upper_bound)
     {
         errno = ERANGE;
         perror("strtol");
@@ -128,7 +128,7 @@ string_t read_whole_file(const char *filepath)
         perror("malloc");
         return STRING_T_ERROR_DUMMY;
     }
-    if (fread(buffer, sizeof(char), size, f) != size)
+    if (fread(buffer, sizeof(char), size, f) != (size_t) size)
     {
         fprintf(stderr, "fread failed");
         free(buffer);
@@ -177,7 +177,7 @@ char* strcasestr(const char *restrict haystack, const char *restrict needle)
 bool is_regex_special_char(const char c)
 {
     const char special_chars[] = {'.', '[', ']', '^', '$', '*', '+', '?', '{', '}', '(', ')', '|', '\\'};
-    for (int i = 0; i < sizeof special_chars / sizeof special_chars[0]; ++i) {
+    for (size_t i = 0; i < sizeof special_chars / sizeof special_chars[0]; ++i) {
         if(c == special_chars[i]) return true;
     }
 

@@ -2,6 +2,7 @@
 
 #include <netinet/in.h>
 #include <stdbool.h>
+#include <pthread.h>
 
 #include "../helper/helper.h"
 

@@ -20,9 +20,8 @@ enum
 #define MAILDIR_ROOT "Maildir"
 #define FORMAT_STR_MAILDIR "%s/%s/%s;%s"
 
-const static char *MAILDIR_FOLDERS[] = {"new", "cur", "tmp"};
-const static char *RELEVANT_MAILDIR_FOLDERS[] = {"new", "cur"};
-
+extern const char *MAILDIR_FOLDERS[3];
+extern const char *RELEVANT_MAILDIR_FOLDERS[2];
 
 /*----------------SELECT----------------*/
 #define STANDARD_INBOX "INBOX"
@@ -118,7 +117,7 @@ int fetch_body_handle_header_fields_not(const Session *session, Email *email, si
 int fetch_body_handle_text(const Session *session, Email *email, size_t email_index, void *arg);
 int fetch_body_handle_mime(const Session *session, Email *email, size_t email_index, void *arg);
 
-const static struct FetchMode FETCH_DATA_ITEMS[] =
+static const struct FetchMode FETCH_DATA_ITEMS[] =
 {
     // {"ALL", fetch_handle_all}, //TODO
     {"BODY\\[\\]", fetch_body_handle_all},
@@ -152,7 +151,7 @@ struct SearchToken
     int num_arguments;
 };
 
-const static struct SearchToken SEARCH_TOKENS[] = {
+static const struct SearchToken SEARCH_TOKENS[] = {
     // {NEGATION, "NOT", 0}, // Look ahead... TODO
     {ALL, "ALL", 0},
     {EMAIL_FLAG, "ANSWERED", 0}, // I know regex (...|...) but that would escalate I think...

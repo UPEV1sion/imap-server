@@ -35,7 +35,7 @@ typedef struct
     size_t len;
 } string_t;
 
-const static string_t STRING_T_ERROR_DUMMY = {.str = NULL, .len = 0};
+static const string_t STRING_T_ERROR_DUMMY = {.str = NULL, .len = 0};
 
 long long parse_unsigned_number(const char *str, size_t upper_bound);
 //char* parse_email_id(char *email);
