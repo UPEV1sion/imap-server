@@ -7,7 +7,7 @@
 // Created by escha on 21.01.25.
 //
 
-string_t read_email_headers(const Email *email, const char *path)
+int read_email_headers(Arena *arena, const Email *email, StringView path, Stringview *content)
 {
     char filepath[BUFFER_SIZE];
     const string_t filepath_str = {.str = filepath, .len = BUFFER_SIZE - 1};
@@ -30,7 +30,7 @@ string_t read_email_headers(const Email *email, const char *path)
     return email_content;
 }
 
-string_t read_email_body(const Email *email, const char *path)
+int read_email_body(Arena *arena, const Email *email, StringView path, Stringview *content)
 {
     char filepath[BUFFER_SIZE];
     const string_t filepath_str = {.str = filepath, .len = BUFFER_SIZE - 1};
@@ -65,7 +65,7 @@ string_t read_email_body(const Email *email, const char *path)
     return ret;
 }
 
-string_t read_whole_email(const Email *email, const char *path)
+int read_whole_email(Arena *arena, const Email *email, StringView path, StringView *content)
 {
     char filepath[BUFFER_SIZE];
     const string_t filepath_str = {.str = filepath, .len = BUFFER_SIZE - 1};
@@ -77,25 +77,20 @@ string_t read_whole_email(const Email *email, const char *path)
     return email_content;
 }
 
-static void construct_flag_str(const Email *email, char *buffer)
+void construct_mail_path(Arena *arena, StringBuilder *sb, const Email *email, StringView path)
 {
+    construct_flag_str(email, flag_buffer);
+    sb_appendf(arena, sb, FORMAT_STR_MAILDIR, path, email->dir, email->id, flag_buffer);
     for (int i = 0; i < FLAG_COUNT; ++i)
     {
         const enum EmailFlags flag = (1 << i);
         if (email->flags & flag)
         {
-            buffer[i] = MAIL_FLAGS[flag].short_flag;
+            da_append(arena, sb, MAIL_FLAGS[flag].short_flag);
         }
         else
         {
-            buffer[i] = '_';
+            da_append(arena, sb, '_');
         }
     }
-}
-
-int construct_mail_path(const string_t buffer, const Email *email, const char *path)
-{
-    char flag_buffer[FLAG_COUNT + 1] = {0};
-    construct_flag_str(email, flag_buffer);
-    return snprintf(buffer.str, buffer.len, FORMAT_STR_MAILDIR, path, email->dir, email->id, flag_buffer);
 }

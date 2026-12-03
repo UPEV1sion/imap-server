@@ -39,74 +39,8 @@ long long parse_unsigned_number(const char *str, const size_t upper_bound)
     return temp;
 }
 
-// char* parse_email_id(char *email)
-//{
-//     char *save_ptr;
-//
-//     const char *tok = strtok_r(email, "\r\n", &save_ptr);
-//     while (tok)
-//     {
-//         if (strncmp(tok, "Message-ID", 10) == 0)
-//         {
-//             const char *start_id   = strstr(tok, "<") + 1;
-//             const char *end_id     = strstr(tok, "@");
-//             const ptrdiff_t id_len = end_id - start_id;
-//             char *ret              = strndup(start_id, id_len);
-//             if (!ret) return NULL;
-//
-//             return ret;
-//         }
-//
-//         tok = strtok_r(NULL, "\r\n", &save_ptr);
-//     }
-//
-//     return NULL;
-// }
-
-int tokenize_string(char *tok[MAX_TOK], char *input)
+int tokenize_string(, char *input)
 {
-    char *endline;
-    if ((endline = strstr(input, "\r\n")) != NULL)
-    {
-        *endline = 0;
-    }
-
-    // char *save_ptr;
-    // char *input_tok = strtok_r(input, " ", &save_ptr);
-    // for (int i = 0; i < MAX_TOK && input_tok; ++i)
-    // {
-    //     tok[i] = input_tok;
-    //     input_tok = strtok_r(NULL, " ", &save_ptr);
-    // }
-
-    regex_t regex;
-    regmatch_t matches[2];
-
-    if (regcomp(&regex, "[\"(]([^\"]*)[\")]|\\S+",
-                REG_EXTENDED)) // Match anything enclosed in "" or (); or split at space
-    {
-        fprintf(stderr, "Regex compilation failed!");
-        return -2;
-    }
-    size_t i = 0;
-    while (regexec(&regex, input, 2, matches, 0) == 0)
-    {
-        if (matches[1].rm_so >= 0) // for the content of "" and () part
-        {
-            input[matches[1].rm_eo] = 0;
-            tok[i++] = input + matches[1].rm_so;
-            if (i >= MAX_TOK) break;
-            input += matches[1].rm_eo + 2;
-        }
-        else
-        {
-            input[matches[0].rm_eo] = 0;
-            tok[i++] = input + matches[0].rm_so;
-            if (i >= MAX_TOK) break;
-            input += matches[0].rm_eo + 1;
-        }
-    }
-    regfree(&regex);
 
     return 0;
 }

@@ -17,7 +17,7 @@ enum {
 };
 
 #define MAILDIR_ROOT "Maildir"
-#define FORMAT_STR_MAILDIR "%s/%s/%s;%s"
+#define FORMAT_STR_MAILDIR "%s/%s/%s;"
 
 extern const char *MAILDIR_FOLDERS[3];
 extern const char *RELEVANT_MAILDIR_FOLDERS[2];
@@ -76,8 +76,8 @@ typedef struct {
     Email emails[MAX_EMAILS_PER_DIR];
     size_t message_nums[MAX_EMAILS_PER_DIR];
     size_t message_count;
-    char username[MAX_USER_LEN];
-    char path[BUFFER_SIZE];
+    StringView username;
+    StringView path;
 } EmailContext;
 
 /*----------------FETCH----------------*/

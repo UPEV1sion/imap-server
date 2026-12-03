@@ -1,5 +1,7 @@
 #include "server.h"
 
+#include <errno.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -10,7 +12,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include "../maildir/maildir.h"
+#include "maildir/maildir.h"
 
 //
 // Created by escha on 30.12.2024.
@@ -56,23 +58,24 @@ static int send_greet(const Session *session)
 {
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, SERVER_GREET_MESSAGE, SERVER_CAPABILITIES);
-    if (send_response(session, buffer) < 0) return -1;
+    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
 
 static int send_capabilities(const Session *session, char *tok[MAX_TOK])
 {
+    // TODO
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, "%s %s * %s", tok[0], tok[1], SERVER_CAPABILITIES);
-    if (send_response(session, buffer) < 0) return -1;
+    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
 
-int send_response(const Session *session, const char *response)
+int send_response(const Session *session, StringView response)
 {
-    if (send(session->sock, response, strlen(response), 0) < 0)
+    if (send(session->sock, response.str, response.len, 0) < 0)
     {
         perror("send");
         return -1;
@@ -85,11 +88,12 @@ int send_response(const Session *session, const char *response)
     return 0;
 }
 
+/* TODO convert to string view formating
 static int send_syntax_error(const Session *session, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_SYNTAX_ERROR, session->current_tag, command);
-    if (send_response(session, buffer) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_SYNTAX_ERROR, session->current_tag_, command);
+    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
@@ -97,8 +101,8 @@ static int send_syntax_error(const Session *session, const char *command)
 static int send_error_not_privileged(const Session *session, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_ERROR, session->current_tag, command);
-    if (send_response(session, buffer) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_ERROR, session->current_tag_, command);
+    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
@@ -106,8 +110,8 @@ static int send_error_not_privileged(const Session *session, const char *command
 static int send_error_not_implemented(const Session *session, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_NOT_IMPLEMENTED_ERROR, session->current_tag, command);
-    if (send_response(session, buffer) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_NOT_IMPLEMENTED_ERROR, session->current_tag_, command);
+    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
@@ -115,8 +119,8 @@ static int send_error_not_implemented(const Session *session, const char *comman
 static int send_unsuccessful_error(const Session *session, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_UNSUCCESSFUL_ERROR, session->current_tag, command);
-    if (send_response(session, buffer) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_UNSUCCESSFUL_ERROR, session->current_tag_, command);
+    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
@@ -124,28 +128,28 @@ static int send_unsuccessful_error(const Session *session, const char *command)
 int complete_command(const Session *session, const char *opt_args, const char *command)
 {
     char buffer[BUFFER_SIZE];
-    snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_COMPLETED, session->current_tag, opt_args, command);
-    if (send_response(session, buffer) < 0) return -1;
+    snprintf(buffer, BUFFER_SIZE, SERVER_COMMAND_COMPLETED, session->current_tag_, opt_args, command);
+    if (send_response(session, sv_from_cstr(buffer)) < 0) return -1;
 
     return 0;
 }
+*/
 
 static int handle_login(Session *session, char *tok[MAX_TOK])
 {
-    // TODO validate credentials
-
+    /* TODO
     const char *start_username = tok[2];
     char *end_username = strstr(start_username, "@");
     if (end_username == NULL) return -1;
     *end_username = 0;
     strncpy(session->username, start_username, MAX_USER_LEN);
     session->username[MAX_USER_LEN - 1] = 0;
-
+    */
     char buffer[BUFFER_SIZE];
     snprintf(buffer, BUFFER_SIZE, SERVER_LOGIN_OK, tok[0], SERVER_CAPABILITIES);
-    if (send_response(session, buffer) < 0) return -2;
+    if (send_response(session, sv_from_cstr(buffer)) < 0) return -2;
 
-    session->logged_in_state = true;
+    session->logged_in = true;
 
     return 0;
 }
@@ -162,15 +166,17 @@ static int handle_not_logged_in_state(const char *command, Session *session, cha
     {
         ret = handle_login(session, tok);
     }
-    else if (!session->logged_in_state)
+    else if (!session->logged_in)
     {
-        return send_error_not_privileged(session, command);
+        // return send_error_not_privileged(session, command);
+        return 0;
     }
 
     if (ret == 0) return 0;
     if (ret < 0)
     {
-        return send_syntax_error(session, command);
+        // return send_syntax_error(session, command);
+        return 0;
     }
 
     return ret;
@@ -190,19 +196,22 @@ static int handle_not_selected_state(const char *command, Session *session, char
     {
         ret = maildir_select(session, tok[2]);
     }
-    else if (!session->selected_state)
+    else if (!session->selected)
     {
-        return send_error_not_privileged(session, command);
+        // return send_error_not_privileged(session, command);
+        return 0;
     }
 
     if (ret == 0) return 0;
     if (ret <= -100)
     {
-        return send_unsuccessful_error(session, command);
+        // return send_unsuccessful_error(session, command);
+        return 0;
     }
     if (ret < 0)
     {
-        return send_syntax_error(session, command);
+        // return send_syntax_error(session, command);
+        return 0;
     }
 
     return ret;
@@ -210,7 +219,11 @@ static int handle_not_selected_state(const char *command, Session *session, char
 
 static int handle_full_privileged_state(const char *command, const Session *session, char *tok[MAX_TOK])
 {
-    int ret = 1;
+    (void) command;
+    (void) session;
+    (void) tok;
+
+    /* TODO convert to the propper tokens and better error handling
 
     if (strncasecmp(command, CLIENT_LIST, sizeof(CLIENT_LIST) - 1) == 0)
     {
@@ -252,10 +265,17 @@ static int handle_full_privileged_state(const char *command, const Session *sess
     }
 
     return ret;
+    */
+
+    return 1;
 }
 
-static int handle_input(char *input, Session *session)
+static int handle_input(const char *input, Session *session)
 {
+    (void) input;
+    (void) session;
+
+    /* TODO
     char *tok[MAX_TOK] = {NULL};
     if (tokenize_string(tok, input) != 0) return -1;
 
@@ -270,6 +290,7 @@ static int handle_input(char *input, Session *session)
     if ((ret = handle_not_selected_state(command, session, tok)) <= 0) return ret;
 
     if ((ret = handle_full_privileged_state(command, session, tok)) <= 0) return ret;
+    */
 
     return 0;
 }
@@ -310,7 +331,6 @@ static void init_session(Session *session)
 
 static void *accept_incoming(void *arg)
 {
-    // TODO thread pool (no prio)
     const int sock = *(int *)arg;
     free(arg);
 
@@ -332,7 +352,9 @@ static void *accept_incoming(void *arg)
         session->sock = client_sock;
         if (pthread_create(&session->thread_id, NULL, handle_client, session) != 0)
         {
-            perror("Error creating thread");
+            time_t now_sec = time(NULL);
+            int64_t unix_ts = (int64_t)now_sec;
+            fprintf(stderr, "ERROR [%" PRId64 "]: could not create user thread\n", unix_ts);
             close(session->sock);
             free(session);
             continue;
@@ -345,29 +367,37 @@ static void *accept_incoming(void *arg)
 
 static void init_server(const ServerConfig config)
 {
-    int sock;
-    assertmsg((sock = socket(AF_INET, SOCK_STREAM, 0)) != -1, "Couldn't create socket");
-    int optval = 1;
-    assertmsg(setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(int)) != -1, "Couldn't set options");
-    struct sockaddr_in server_addr = {
-        .sin_family = AF_INET, .sin_port = htons(config.port), .sin_addr.s_addr = htons(config.address.ip_address)};
-    assertmsg(bind(sock, (struct sockaddr *)&server_addr, sizeof(struct sockaddr)) != -1, "Couldn't bind socket");
-    assertmsg(listen(sock, QUEUE_SIZE) != -1, "Couldn't set queue");
+    const int sock = socket(AF_INET, SOCK_STREAM, 0);
+    assertmsg(sock != -1, strerror(errno));
 
-    int *sock_ptr = malloc(sizeof(int));
-    assertmsg(sock_ptr, "Malloc failed");
+    const int reuse = 1;
+    const int opt_ok = setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    assertmsg(opt_ok != -1, strerror(errno));
+
+    const struct sockaddr_in server_addr = {
+        .sin_family = AF_INET, .sin_port = htons(config.port), .sin_addr.s_addr = htonl(config.address.ip_address)};
+
+    const int bind_ok = bind(sock, (const struct sockaddr *)&server_addr, sizeof(server_addr));
+    assertmsg(bind_ok != -1, strerror(errno));
+
+    const int listen_ok = listen(sock, QUEUE_SIZE);
+    assertmsg(listen_ok != -1, strerror(errno));
+
+    int *sock_ptr = malloc(sizeof(*sock_ptr));
+    assertmsg(sock_ptr != NULL, strerror(errno));
     *sock_ptr = sock;
-    if (pthread_create(&server_thread_id, NULL, accept_incoming, sock_ptr) != 0)
-    {
-        fprintf(stderr, "Couldn't create server thread");
-        free(sock_ptr);
-        exit(1);
-    }
+
+    const int thread_err = pthread_create(&server_thread_id, NULL, accept_incoming, sock_ptr);
+    assertmsg(thread_err == 0, strerror(thread_err));
 }
 
 void start_server(const ServerConfig config)
 {
     init_server(config);
+
+    (void) handle_full_privileged_state;
+    (void) handle_not_selected_state;
+    (void) handle_not_logged_in_state;
 
     puts("Press ENTER to exit!");
     getchar();

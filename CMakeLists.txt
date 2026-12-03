@@ -23,6 +23,10 @@ add_executable(imap-server
     src/cli/cli.h
     src/helper/helper.c
     src/helper/helper.h
+    src/helper/arena.c
+    src/helper/arena.h
+    src/helper/da.c
+    src/helper/da.h
     src/helper/maildir_helper.c
     src/helper/maildir_helper.h
 )
@@ -40,8 +44,25 @@ target_compile_options(imap-server PRIVATE
     -Wextra
     -Wpedantic
     -Werror
+    -Wno-unused-function
 )
 
 target_link_libraries(imap-server PRIVATE
     Threads::Threads
 )
+
+find_program(CLANG_FORMAT_EXE clang-format)
+
+if(CLANG_FORMAT_EXE)
+    file(GLOB_RECURSE C_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+    )
+
+    add_custom_target(format
+        COMMAND "${CLANG_FORMAT_EXE}" -i ${C_SOURCES}
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        COMMENT "Formatting C source files with clang-format"
+        VERBATIM
+    )
+endif()

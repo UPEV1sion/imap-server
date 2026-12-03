@@ -31,6 +31,8 @@ const char *RELEVANT_MAILDIR_FOLDERS[2] = {"new", "cur"};
 
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
+// TODO bad design, remove...
+
 #define lock_mutex(retval)                   \
     do                                       \
     {                                        \
@@ -84,8 +86,12 @@ static int iterate_message_set(const Session *session, EmailContext *context,
     return 0;
 }
 
-static void list_build_attributes_string(const string_t *buffer, const enum FolderAttributes folder_attr)
+static void list_build_attributes_string(Arena *arena, StringBuilder *sb, const enum FolderAttributes folder_attr)
 {
+    (void) arena;
+    (void) sb;
+    (void) folder_attr;
+    /* TODO
     if (folder_attr & TRAVERSAL_HAS_CHILDREN)
     {
         snprintf(buffer->str, BUFFER_SIZE, "%s", LIST_HAS_CHILDREN_STR);
@@ -94,10 +100,26 @@ static void list_build_attributes_string(const string_t *buffer, const enum Fold
     {
         snprintf(buffer->str, BUFFER_SIZE, "%s", LIST_HAS_NO_CHILDREN_STR);
     }
+    */
 }
 
-static int maildir_list_notify_client(const Session *session, const enum FolderAttributes folder_attr, const char *path)
+static int maildir_list_notify_client(const Session *session, const enum FolderAttributes folder_attr, StringView path)
 {
+    (void) path;
+    StringBuilder sb = {0};
+
+    list_build_attributes_string(session->arena, &sb, folder_attr);
+    /*
+    char *subfolder_name = strstr(path, MAILDIR_ROOT);
+    if (!subfolder_name) return -1;
+    subfolder_name += sizeof MAILDIR_ROOT - 1;
+
+    // TODO
+    sb_appendf(session->arena, &sb, LIST_RESPONSE_STRING, "", "");
+    send_response(session, sv_from_sb(sb));
+    */
+
+/*
     char attributes_buffer[BUFFER_SIZE];
     const string_t attributes_string = {.str = attributes_buffer, .len = BUFFER_SIZE - 1};
 
@@ -109,12 +131,17 @@ static int maildir_list_notify_client(const Session *session, const enum FolderA
     char response_buffer[RESPONSE_BUFFER_SIZE];
     snprintf(response_buffer, RESPONSE_BUFFER_SIZE, LIST_RESPONSE_STRING, attributes_buffer, subfolder_name);
     send_response(session, response_buffer);
+*/
 
     return 0;
 }
 
-static void maildir_list_convert_user_pattern_to_regex(const string_t buffer, const char *user_pattern)
+static void maildir_list_convert_user_pattern_to_regex(Arena *arena, StringBuilder *sb, StringView user_pattern)
 {
+    (void) arena;
+    (void) sb;
+    (void) user_pattern;
+    /* TODO sounds like a bad idea
     size_t offset = 0;
     buffer.str[0] = '^';
     offset++;
@@ -140,16 +167,16 @@ static void maildir_list_convert_user_pattern_to_regex(const string_t buffer, co
     }
 
     snprintf(buffer.str + offset, buffer.len - offset, "%c", '$');
+    */
 }
 
-static int maildir_list_build_regex_pattern(regex_t *regex, const char *user_pattern)
+static int maildir_list_build_regex_pattern(Arena *arena, regex_t *regex, StringView user_pattern)
 {
-    char regex_pattern_buffer[BUFFER_SIZE] = {0};
-    const string_t regex_pattern_string = {.str = regex_pattern_buffer, .len = BUFFER_SIZE - 1};
+    StringBuilder sb = {0};
+    maildir_list_convert_user_pattern_to_regex(arena, &sb, user_pattern);
+    da_append(arena, &sb, 0);
 
-    maildir_list_convert_user_pattern_to_regex(regex_pattern_string, user_pattern);
-
-    if (regcomp(regex, regex_pattern_buffer, REG_EXTENDED) != 0)
+    if (regcomp(regex, sb.items, REG_EXTENDED) != 0)
     {
         perror("Couldn't compile regex pattern");
         return -1;
@@ -187,28 +214,34 @@ static bool is_relevant_entry(const struct dirent *user_entry)
     return true;
 }
 
-static int maildir_list_traverse_maildir(const Session *session, const char *path, const regex_t *pattern,
+// TODO this might be StringBuilder *
+static int maildir_list_traverse_maildir(const Session *session, StringBuilder path, const regex_t *pattern,
                                          enum FolderAttributes *attr, const size_t rec_depth)
 {
     if (rec_depth >= MAX_REC_DEPTH) return -1;
 
+
     DIR *dir;
-    open_folder(dir, path, -2);
+    da_append(session->arena, &path, 0);
+    open_folder(dir, path.items, -2);
+    path.count--;
 
     *attr = TRAVERSAL_HAS_NO_CHILDREN;
 
     bool has_subfolder = false;
 
+    const size_t saved_sb_count = path.count; // we reuse the string build between each items
     struct dirent *user_entry;
     while ((user_entry = readdir(dir)))
     {
+        path.count = saved_sb_count;
         if (!is_relevant_entry(user_entry)) continue;
 
-        char full_path[BUFFER_SIZE] = {0};
-        snprintf(full_path, BUFFER_SIZE, "%s/%s", path, user_entry->d_name);
+        sb_append(session->arena, &path, user_entry->d_name);
+        da_append(session->arena, &path, 0);
 
         struct stat file_stat;
-        if (stat(full_path, &file_stat) == -1) // get file attributes
+        if (stat(path.items, &file_stat) == -1) // get file attributes
         {
             perror("stat");
             continue;
@@ -218,11 +251,11 @@ static int maildir_list_traverse_maildir(const Session *session, const char *pat
 
         has_subfolder = true;
 
-        maildir_list_traverse_maildir(session, full_path, pattern, attr, rec_depth + 1);
+        maildir_list_traverse_maildir(session, path, pattern, attr, rec_depth + 1);
         if (maildir_list_matches_pattern(pattern, user_entry->d_name) &&
             rec_depth < MAX_REC_DEPTH - 1) // Don't report the last level
         {
-            maildir_list_notify_client(session, *attr, full_path);
+            maildir_list_notify_client(session, *attr, sv_from_sb(path));
         }
     }
 
@@ -236,24 +269,24 @@ static int maildir_list_traverse_maildir(const Session *session, const char *pat
     return 0;
 }
 
-static int list_select_traversal_mode(const Session *session, const char *path, const char *pattern)
+static int list_select_traversal_mode(const Session *session, StringBuilder path, StringView pattern)
 {
     lock_mutex(-1);
     int retval = 0;
 
     regex_t regex_pattern;
-    if (maildir_list_build_regex_pattern(&regex_pattern, pattern) < 0)
+    if (maildir_list_build_regex_pattern(session->arena, &regex_pattern, pattern) < 0)
     {
         retval = -2;
         goto end;
     }
 
     enum FolderAttributes attr;
-    if (strchr(pattern, '*')) // Recursively matches everything
+    if (sv_contains(pattern, '*')) // Recursively matches everything
     {
         retval = maildir_list_traverse_maildir(session, path, &regex_pattern, &attr, 0);
     }
-    else if (strchr(pattern, '%') || *pattern == 0) // Stay on the same level
+    else if (pattern.len == 0 || sv_contains(pattern, '%')) // Stay on the same level
     {
         retval = maildir_list_traverse_maildir(session, path, &regex_pattern, &attr, MAX_REC_DEPTH - 2);
     }
@@ -266,34 +299,32 @@ end:
     return retval;
 }
 
-int maildir_list(const Session *session, const char *reference, const char *pattern)
+int maildir_list(const Session *session, StringView reference, StringView pattern)
 {
-    if (!reference || !pattern) return -1;
+    StringBuilder sb = {0};
 
-    size_t offset = 0;
-    char path[BUFFER_SIZE];
-    offset += snprintf(path, BUFFER_SIZE, "%s/%s/Maildir", FILE_PATH_MAILDIR, session->username);
-    if (strlen(reference) > 0)
+    sb_appendf(session->arena, &sb, "%s/"SV_FMT"/Maildir", FILE_PATH_MAILDIR, SV_ARG(session->username_));
+    if (reference.len > 0)
     {
-        snprintf(path + offset, BUFFER_SIZE - offset, "/%s", reference);
+        sb_appendf(session->arena, &sb, "/"SV_FMT, SV_ARG(reference));
     }
 
-    if (list_select_traversal_mode(session, path, pattern) != 0) return -2;
+    if (list_select_traversal_mode(session, sb, pattern) != 0) return -2;
     if (complete_command(session, "", "LIST") < 0) return -3;
 
     return 0;
 }
 
-int maildir_create(const Session *session, const char *subfolder_name)
+int maildir_create(const Session *session, StringView subfolder_name)
 {
-    if (!subfolder_name) return -1;
+    if (subfolder_name.len == 0) return -1;
 
     lock_mutex(-2);
     int ret = 0;
 
-    char subfolder_path[BUFFER_SIZE];
-    snprintf(subfolder_path, BUFFER_SIZE, "%s/%s/Maildir/%s", FILE_PATH_MAILDIR, session->username,
-             subfolder_name); // avoid buffer truncation
+    StringBuilder sb = {0};
+    sb_appendf(session->arena, &sb, "%s/"SV_FMT"/Maildir/"SV_FMT, FILE_PATH_MAILDIR, SV_ARG(session->username_), SV_ARG(subfolder_name));
+    da_append(session->arena, &sb, 0);
 
     DIR *dir;
     if ((dir = opendir(FILE_PATH_MAILDIR)) == NULL) // Maildir root
@@ -302,18 +333,20 @@ int maildir_create(const Session *session, const char *subfolder_name)
     }
     if (closedir(dir) < 0)
     {
-        fprintf(stderr, "Couldn't close dir");
+        perror("Couldn't close dir");
         ret = -3;
         goto END;
     }
 
-    ret |= mkdir(subfolder_path, 0700);
+    ret |= mkdir(sb.items, 0700);
 
+    const size_t saved_sb_count = --sb.count;
     for (size_t i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
     {
-        char maildir_folder[BUFFER_SIZE * 2];
-        snprintf(maildir_folder, BUFFER_SIZE * 2, "%s/%s", subfolder_path, MAILDIR_FOLDERS[i]);
-        ret |= mkdir(maildir_folder, 0700); // track if any of the mkdir calls fails
+        sb.count = saved_sb_count;
+        sb_append(session->arena, &sb, MAILDIR_FOLDERS[i]);
+        da_append(session->arena, &sb, 0);
+        ret |= mkdir(sb.items, 0700); // track if any of the mkdir calls fails
     }
 
     if (ret != 0) return -100;
@@ -434,20 +467,20 @@ END:
     return retval;
 }
 
-static ssize_t retrieve_mails(const char *path, Email emails[MAX_EMAILS_PER_DIR])
+static ssize_t retrieve_mails(StringView path, Email emails[MAX_EMAILS_PER_DIR])
 {
     ssize_t mail_count = 0;
     for (size_t i = 0; i < sizeof RELEVANT_MAILDIR_FOLDERS / sizeof RELEVANT_MAILDIR_FOLDERS[0]; ++i) // cur or tmp
     {
         char current_mailbox[BUFFER_SIZE];
-        snprintf(current_mailbox, BUFFER_SIZE, "%s/%s", path, RELEVANT_MAILDIR_FOLDERS[i]);
+        snprintf(current_mailbox, BUFFER_SIZE, SV_FMT"/%s", SV_ARG(path), RELEVANT_MAILDIR_FOLDERS[i]);
 
         if (process_mailbox(current_mailbox, emails, &mail_count) < 0) return -1;
     }
     return mail_count;
 }
 
-static int transfer_email_context(const EmailContext *old_context, const EmailContext *new_context)
+static int transfer_email_context(Arena *arena, const EmailContext *old_context, const EmailContext *new_context)
 {
     for (size_t i = 0; i < old_context->message_count; ++i)
     {
@@ -457,16 +490,15 @@ static int transfer_email_context(const EmailContext *old_context, const EmailCo
         const Email *old_email = old_context->emails + old_email_index;
         const Email *new_email = new_context->emails + new_email_index;
 
-        char old_path[BUFFER_SIZE] = {0};
-        const string_t old_path_str = {.str = old_path, .len = BUFFER_SIZE - 1};
+        StringBuilder old_path = {0};
+        StringBuilder new_path = {0};
 
-        char new_path[BUFFER_SIZE] = {0};
-        const string_t new_path_str = {.str = new_path, .len = BUFFER_SIZE - 1};
+        if (construct_mail_path(arena, &old_path, old_email, old_context->path) < 0) return -1;
+        if (construct_mail_path(arena, &new_path, new_email, old_context->path) < 0) return -1;
+        da_append(arena, &old_path, 0);
+        da_append(arena, &new_path, 0);
 
-        if (construct_mail_path(old_path_str, old_email, old_context->path) < 0) return -1;
-        if (construct_mail_path(new_path_str, new_email, old_context->path) < 0) return -1;
-
-        rename(old_path, new_path);
+        rename(old_path.items, new_path.items);
     }
 
     return 0;
@@ -624,7 +656,7 @@ static int store_handle_flag_input(const Session *session, const char *flag_acti
 static ssize_t build_mail_context(EmailContext *context, char *message_set, const Session *session)
 {
     ssize_t mail_count;
-    if ((mail_count = retrieve_mails(session->current_path, context->emails)) < 0) return mail_count;
+    if ((mail_count = retrieve_mails(session->current_path_, context->emails)) < 0) return mail_count;
     // TODO
     context->message_count = parse_message_set(&context->message_nums, message_set, mail_count);
     // TODO more complex 2:4,7,10:*
@@ -635,12 +667,9 @@ static ssize_t build_mail_context(EmailContext *context, char *message_set, cons
         return -2;
     }
 
-    strncpy(context->username, session->username, MAX_USER_LEN);
-    context->username[MAX_USER_LEN - 1] = 0;
-
-    strncpy(context->path, session->current_path, BUFFER_SIZE);
-    context->path[BUFFER_SIZE - 1] = 0;
-
+    context->username = session->username_;
+    context->path = session->current_path_;
+    // TODO maybe load them in a heap
     qsort(context->emails, mail_count, sizeof(Email), email_comp);
 
     return mail_count;
@@ -671,7 +700,7 @@ int maildir_store(const Session *session, char *message_set, const char *flag_ac
         goto END;
     }
 
-    retval = transfer_email_context(&old_context, &new_context);
+    retval = transfer_email_context(session->arena, &old_context, &new_context);
 
     if (complete_command(session, "", "STORE") < 0) retval = -5;
 
@@ -725,11 +754,16 @@ int maildir_expunge(const Session *session)
     lock_mutex(-1);
     int retval = 0;
 
+    StringBuilder sb = {0};
+    sb_appendf(session->arena, &sb, SV_FMT, SV_ARG(session->current_path_));
+    const size_t saved_sb_count = sb.count;
+
     for (size_t i = 0; i < sizeof MAILDIR_FOLDERS / sizeof MAILDIR_FOLDERS[0]; ++i)
     {
-        char buffer[BUFFER_SIZE * 2];
-        snprintf(buffer, BUFFER_SIZE * 2, "%s/%s", session->current_path, MAILDIR_FOLDERS[i]);
-        if (expunge_expunge_folder(buffer) < 0)
+        sb.count = saved_sb_count;
+        sb_appendf(session->arena, &sb, "/%s",  MAILDIR_FOLDERS[i]);
+        da_append(session->arena, &sb, 0);
+        if (expunge_expunge_folder(sb.items) < 0)
         {
             retval = -2;
             goto END;
@@ -746,8 +780,10 @@ END:
 
 static int maildir_select_select_inbox(Session *session, const char *dir)
 {
+    (void) session;
     if (strncmp(STANDARD_INBOX, dir, sizeof(STANDARD_INBOX) - 1) != 0) return -1;
 
+    /* TODO refactor with to not need allocs
     char *subfolder_start = strchr(dir, '/');
     if (!subfolder_start)
     {
@@ -758,13 +794,14 @@ static int maildir_select_select_inbox(Session *session, const char *dir)
         snprintf(session->current_path, BUFFER_SIZE, "%s/%s/Maildir%s", FILE_PATH_MAILDIR, session->username,
                  subfolder_start);
     }
-
     DIR *directory;
-    open_folder(directory, session->current_path, -100);
+    open_folder(directory, session->current_path_, -100);
 
-    session->selected_state = true;
+    session->selected = true;
 
     close_folder(directory, -1);
+    */
+
 
     return 0;
 }
@@ -813,6 +850,8 @@ int maildir_select(Session *session, const char *dir)
 {
     if (!dir) return -1;
 
+    // TODO refactor
+
     int ret;
     if ((ret = maildir_select_select_inbox(session, dir)) != 0) return ret;
 
@@ -832,7 +871,7 @@ int maildir_select(Session *session, const char *dir)
     snprintf(response_buffer, BUFFER_SIZE * 2, SELECT_RESPONSE_STRING, context.message_count, unseen_count,
              flags_response_buffer);
 
-    if (send_response(session, response_buffer) < 0) return -4;
+    if (send_response(session, sv_from_cstr(response_buffer)) < 0) return -4;
     if (complete_command(session, "[READ-WRITE] ", "SELECT") < 0) return -5;
 
     return 0;
@@ -841,17 +880,16 @@ int maildir_select(Session *session, const char *dir)
 int fetch_body_handle_all(const Session *session, Email *email, size_t email_index, void *arg)
 {
     (void)arg;
+    // TODO
 
-    string_t email_content;
-    if ((email_content = read_whole_email(email, session->current_path)).str == NULL) return -1;
+    StringView email_content;
+    if (read_whole_email(session->arena, email, session->current_path_, &email_content) != 0) return -1;
 
     char response_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
     snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN, FETCH_BODY_RESPONSE_STRING, email_index, "", email_content.len,
              email_content.str);
 
-    send_response(session, response_buffer);
-
-    free(email_content.str);
+    // send_response(session, response_buffer);
 
     return 0;
 }
@@ -860,23 +898,24 @@ int fetch_body_handle_header(const Session *session, Email *email, const size_t 
 {
     (void)arg;
 
+    // TODO
     char response_buffer[MAX_EMAIL_CONTENT_LEN];
 
-    string_t email_content;
-    if ((email_content = read_email_headers(email, session->current_path)).str == NULL) return -1;
+    StringView email_content;
+    if (read_email_headers(session->arena, email, session->current_path_, &email_content) != 0) return -1;
 
     snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN, FETCH_BODY_RESPONSE_STRING, email_index + 1, "HEADER",
              email_content.len, email_content.str);
 
-    send_response(session, response_buffer);
+    // send_response(session, response_buffer);
 
-    free(email_content.str);
 
     return 0;
 }
 
 static int fetch_parse_user_args(char *args, char *tok_buffer[MAX_TOK])
 {
+    // TODO replace with sv_chop_by_delim
     char *save_ptr;
     char *arg = strtok_r(args, " ", &save_ptr);
     for (int i = 0; i < MAX_TOK && arg; ++i)
@@ -888,27 +927,25 @@ static int fetch_parse_user_args(char *args, char *tok_buffer[MAX_TOK])
     return 0;
 }
 
-static int fetch_process_email_headers(char *header_content, const char *header_query, const bool exclude_headers,
-                                       string_t *response_headers_buffer)
+static int fetch_process_email_headers(Arena *arena, StringBuilder *sb, StringView header_content, const char *header_query, const bool exclude_headers)
 {
     char header_query_copy[BUFFER_SIZE];
     strncpy(header_query_copy, header_query, BUFFER_SIZE);
     char *user_arg_tok[MAX_TOK] = {NULL};
     fetch_parse_user_args(header_query_copy, user_arg_tok);
 
-    size_t offset = 0;
-    char *save_ptr;
-    const char *header_line = strtok_r(header_content, "\r\n", &save_ptr);
-    while (header_line)
+    StringView header_line = sv_chop_by_str(&header_content, "\r\n");
+    while (header_line.len > 0)
     {
-        if (*header_line == '\t') goto SKIP;
+        if (*header_line.str == '\t') goto SKIP;
 
+        bool found_header = false;
+        /* TODO rework
         char current_header_name[BUFFER_SIZE];
         char *header_name_end = memccpy(current_header_name, header_line, ':', BUFFER_SIZE);
         if (header_name_end == NULL) return -1;
         header_name_end[-1] = 0;
 
-        bool found_header = false;
         for (int token_index = 0; token_index < MAX_TOK && user_arg_tok[token_index]; ++token_index)
         {
             // TODO this has O^2 which is horrible
@@ -918,78 +955,77 @@ static int fetch_process_email_headers(char *header_content, const char *header_
                 break;
             }
         }
+        */
 
-        if ((found_header && !exclude_headers) || (!found_header && exclude_headers))
+        if (exclude_headers ^ found_header)
         {
-            offset += snprintf(response_headers_buffer->str + offset, response_headers_buffer->len - offset, "%s\r\n",
-                               header_line);
+            sb_appendf(arena, sb, SV_FMT"\r\n", SV_ARG(header_line));
         }
 
     SKIP:
-        header_line = strtok_r(NULL, "\r\n", &save_ptr);
+        header_line = sv_chop_by_str(&header_line, "\r\n");
     }
 
-    response_headers_buffer->len = offset;
     return 0;
 }
 
 int fetch_body_handle_header_fields(const Session *session, Email *email, const size_t email_index, void *arg)
 {
-    string_t header_content;
-    if ((header_content = read_email_headers(email, session->current_path)).str == NULL) return -2;
+    (void) email_index;
+    StringView header_content;
+    if (read_email_headers(session->arena, email, session->current_path_, &header_content) != 0) return -2;
 
-    char response_headers[MAX_EMAIL_CONTENT_LEN];
-    string_t response_buffer_str = {.str = response_headers, .len = MAX_EMAIL_CONTENT_LEN - 1};
-
-    if (fetch_process_email_headers(header_content.str, arg, false, &response_buffer_str) < 0)
+    StringBuilder headers = {0};
+    if (fetch_process_email_headers(session->arena, &headers, header_content, arg, false) < 0)
     {
-        free(header_content.str);
         return -3;
     }
 
+    /* TODO rework
     char response[MAX_EMAIL_CONTENT_LEN * 2];
     snprintf(response, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_FIELDS_RESPONSE_STRING, email_index + 1, (char *)arg,
              response_buffer_str.len, response_headers);
 
     send_response(session, response);
+    */
 
-    free(header_content.str);
 
     return 0;
 }
 
 int fetch_body_handle_header_fields_not(const Session *session, Email *email, const size_t email_index, void *arg)
 {
+    (void) email_index;
     char arg_copy[BUFFER_SIZE];
     strncpy(arg_copy, arg, BUFFER_SIZE);
     char *user_arg_tok[MAX_TOK] = {NULL};
     fetch_parse_user_args(arg_copy, user_arg_tok);
 
-    string_t header_content;
-    if ((header_content = read_email_headers(email, session->current_path)).str == NULL) return -2;
+    StringView header_content;
+    if (read_email_headers(session->arena, email, session->current_path_, &header_content) != 0) return -2;
 
-    char response_headers[MAX_EMAIL_CONTENT_LEN];
-    string_t response_headers_str = {.str = response_headers, .len = MAX_EMAIL_CONTENT_LEN - 1};
+    StringBuilder response_headers;
+    if (fetch_process_email_headers(session->arena, &response_headers, header_content, arg, true) < 0) return -3;
 
-    if (fetch_process_email_headers(header_content.str, arg, true, &response_headers_str) < 0)
-    {
-        free(header_content.str);
-        return -3;
-    }
-
+    /* TODO rework
     char response[MAX_EMAIL_CONTENT_LEN * 2];
     snprintf(response, MAX_EMAIL_CONTENT_LEN * 2, FETCH_BODY_FIELDS_NOT_RESPONSE_STRING, email_index + 1, (char *)arg,
              response_headers_str.len, response_headers_str.str);
 
     send_response(session, response);
 
-    free(header_content.str);
+    */
+
 
     return 0;
 }
 
-static int fetch_body_mime_retrieve_boundary(const char *email_content, string_t *buffer)
+static int fetch_body_mime_retrieve_boundary(StringView email_content, StringBuilder *boundary)
 {
+    (void) email_content;
+    (void) boundary;
+
+    /* TODO rework
     // regex_t regex;
     // regmatch_t matches[2];
     //
@@ -1021,12 +1057,16 @@ static int fetch_body_mime_retrieve_boundary(const char *email_content, string_t
     if (sscanf(boundary_start, format, buffer->str) == 0) return -2;
 
     buffer->len = strlen(buffer->str);
-
+    */
     return 0;
 }
 
-static int fetch_body_mime_extract_mime_part(const string_t boundary, char **mime_part_end, const string_t buffer)
+static int fetch_body_mime_extract_mime_part(const StringView boundary, char **mime_part_end, StringBuilder *mime_part)
 {
+    (void) boundary;
+    (void) mime_part_end;
+    (void) mime_part;
+    /* TODO rework
     const char *mime_part_start = strstr(*mime_part_end, boundary.str);
     if (!mime_part_start) return -1;
     mime_part_start = strstr(mime_part_start, "\r\n");
@@ -1038,6 +1078,7 @@ static int fetch_body_mime_extract_mime_part(const string_t boundary, char **mim
     const ptrdiff_t mime_part_len = *mime_part_end - mime_part_start;
     if ((size_t)mime_part_len >= buffer.len) return -4;
     memcpy(buffer.str, mime_part_start, mime_part_len - 1);
+    */
 
     return 0;
 }
@@ -1045,23 +1086,27 @@ static int fetch_body_mime_extract_mime_part(const string_t boundary, char **mim
 // Somehow strtok_r and REGEX fails with this task. So manual it is...
 // PS: I hate this too...
 // Refactoring is left as an exercise for the reader :)
-static int fetch_body_mime_rec_retrieve_mime_part(const Session *session, const char *email_content,
-                                                  const size_t mime_part, const string_t *mime_part_buffer,
+static int fetch_body_mime_rec_retrieve_mime_part(const Session *session, StringView email_slice,
+                                                  const size_t mime_part_num, StringView *mime_part,
                                                   const size_t current_rec_depth, size_t *mime_part_counter)
 {
-    if (current_rec_depth >= MAX_REC_DEPTH || mime_part == 0) return -1;
+    if (current_rec_depth >= MAX_REC_DEPTH || mime_part_num == 0) return -1;
 
-    char boundary[BUFFER_SIZE + 2] = "--"; // I think those are always leading...
-    string_t boundary_str = {.str = boundary + 2, .len = BUFFER_SIZE + 1};
-
-    if (fetch_body_mime_retrieve_boundary(email_content, &boundary_str) < 0)
+    // TODO rethink this
+    StringBuilder boundary = {0};
+    sb_append(session->arena, &boundary, "--"); // those are always leading
+    if (fetch_body_mime_retrieve_boundary(email_slice, &boundary) < 0)
     {
-        if (*mime_part_counter == mime_part) // Found the mime part
+        if (*mime_part_counter == mime_part_num) // Found the mime part
         {
-            char *last_line_end = strrchr(email_content, '\n');
-            if (!last_line_end) return -2;
-            *last_line_end = 0;
-            strncpy(mime_part_buffer->str, email_content, mime_part_buffer->len);
+            size_t len = email_slice.len;
+            while(len > 0)
+            {
+                if(email_slice.str[len - 1] == '\n') break;
+                len--;
+            }
+            if (len == 0) return -2;
+            *mime_part = sv_from_parts(email_slice.str, len);
             return 0;
         }
         (*mime_part_counter)++; // Bottom level. No more nested mime parts.
@@ -1109,7 +1154,6 @@ int fetch_body_handle_mime(const Session *session, Email *email, const size_t em
 
     if (send_response(session, response_buffer) < 0) return -4;
 
-    free(email_content.str);
 
     return 0;
 }
@@ -1140,7 +1184,6 @@ int fetch_body_handle_text(const Session *session, Email *email, const size_t em
         if (send_response(session, response_buffer) < 0) return -4;
     }
 
-    free(email_content.str);
 
     return -5;
 }
@@ -1303,7 +1346,6 @@ static int maildir_search_transform_context_headers(EmailContext *context, const
         }
 
     SKIP:
-        free(email_header.str);
     }
 
     memcpy(context->message_nums, new_message_nums, sizeof(size_t) * new_message_count);
@@ -1333,7 +1375,6 @@ static int maildir_search_transform_context_body(EmailContext *context, const ch
             new_message_count++;
         }
 
-        free(email_body.str);
     }
 
     memcpy(context->message_nums, new_message_nums, sizeof(size_t) * new_message_count);
@@ -1354,7 +1395,7 @@ static int maildir_search_transform_context_complete_email(EmailContext *context
         const size_t email_index = context->message_nums[i] - 1;
         const Email *current_email = context->emails + email_index;
 
-        string_t email_body;
+        StringView email_body;
         if ((email_body = read_whole_email(current_email, context->path)).str == NULL) return -2;
 
         if (strcasestr(email_body.str, element))
@@ -1363,7 +1404,6 @@ static int maildir_search_transform_context_complete_email(EmailContext *context
             new_message_count++;
         }
 
-        free(email_body.str);
     }
 
     memcpy(context->message_nums, new_message_nums, sizeof(size_t) * new_message_count);
