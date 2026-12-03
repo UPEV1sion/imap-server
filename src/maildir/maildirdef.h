@@ -4,6 +4,7 @@
 // Created by escha on 13.01.25.
 //
 
+#include "imap/imap.h"
 #include "maildir.h"
 
 enum {
@@ -17,7 +18,7 @@ enum {
 };
 
 #define MAILDIR_ROOT "Maildir"
-#define FORMAT_STR_MAILDIR SV_FMT"/"SV_FMT"/"SV_FMT";"
+#define FORMAT_STR_MAILDIR SV_FMT "/" SV_FMT "/" SV_FMT ";"
 
 extern const char *MAILDIR_FOLDERS[3];
 extern const char *RELEVANT_MAILDIR_FOLDERS[2];
@@ -41,11 +42,6 @@ enum FolderAttributes {
 #define LIST_REGEX_PERCENT_CONVERTION "[^\\/]*"
 
 /*----------------STORE/SEARCH----------------*/
-struct Flag {
-    char short_flag;
-    char *long_store_flag;
-    char *long_search_flag;
-};
 
 #define STORE_ADD_FLAGS "+FLAGS"
 #define STORE_REMOVE_FLAGS "-FLAGS"
@@ -53,23 +49,11 @@ struct Flag {
 
 /*----------------STORE/FETCH:Flags----------------*/
 
-enum EmailFlags {
-    FLAG_ANSWERED = (1 << 0),
-    FLAG_FLAGGED = (1 << 1),
-    FLAG_SEEN = (1 << 2),
-    FLAG_DELETE = (1 << 3),
-};
-
-static const struct Flag MAIL_FLAGS[] = {[FLAG_ANSWERED] = {'A', "\\Answered", "ANSWERED"},
-                                         [FLAG_FLAGGED] = {'F', "\\Flagged", "FLAGGED"},
-                                         [FLAG_SEEN] = {'S', "\\Seen", "SEEN"},
-                                         [FLAG_DELETE] = {'T', "\\Deleted", "DELETED"}};
-
 typedef struct {
     StringView dir;
     StringView id;
     time_t timestamp;
-    enum EmailFlags flags;
+    EmailFlags flags;
 } Email;
 
 typedef struct {

@@ -4,9 +4,9 @@
 #include <pthread.h>
 #include <stdbool.h>
 
-#include "helper/helper.h"
 #include "helper/arena.h"
 #include "helper/da.h"
+#include "helper/helper.h"
 
 //
 // Created by escha on 30.12.2024.

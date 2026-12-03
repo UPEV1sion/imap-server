@@ -1,65 +1,71 @@
 #ifndef DA_H_
 #define DA_H_
 
-#include <stdbool.h>
-#include <stdlib.h>
-#include <string.h>
 #include <assert.h>
 #include <ctype.h>
-#include <stdio.h>
 #include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "arena.h"
 
-// #################### DYNAMIC ARRAYS #################### 
+// #################### DYNAMIC ARRAYS ####################
 
 #define DA_INIT_CAP 1024
 #define DA_GROW_RATE 1.5
 
-#define DA(T) \
-    struct { \
-        size_t count; \
+#define DA(T)            \
+    struct {             \
+        size_t count;    \
         size_t capacity; \
-        T *items; \
+        T *items;        \
     }
 
-#define da_free(da) \
-    do { \
+#define da_free(da)        \
+    do                     \
+    {                      \
         free((da)->items); \
-    } while(0)
+    } while (0)
 
-#define da_reserve(arena, da, expected) \
-    do { \
-        if((expected) > (da)->capacity) \
-        { \
-            if((da)->capacity == 0) (da)->capacity = DA_INIT_CAP; \
-            while((expected) > (da)->capacity) (da)->capacity *= DA_GROW_RATE; \
+#define da_reserve(arena, da, expected)                                              \
+    do                                                                               \
+    {                                                                                \
+        if ((expected) > (da)->capacity)                                             \
+        {                                                                            \
+            if ((da)->capacity == 0) (da)->capacity = DA_INIT_CAP;                   \
+            while ((expected) > (da)->capacity)                                      \
+                (da)->capacity *= DA_GROW_RATE;                                      \
             (da)->items = arena_alloc(arena, sizeof(*(da)->items) * (da)->capacity); \
-            assert((da)->items); \
-        } \
-    } while(0)
+            assert((da)->items);                                                     \
+        }                                                                            \
+    } while (0)
 
-#define da_append(arena, da, item) \
-    do { \
+#define da_append(arena, da, item)              \
+    do                                          \
+    {                                           \
         da_reserve(arena, da, (da)->count + 1); \
-        (da)->items[(da)->count++] = (item); \
-    } while(0)
+        (da)->items[(da)->count++] = (item);    \
+    } while (0)
 
-#define da_append_many(arena, da, arr, n) \
-    do { \
-        da_reserve(arena, da, (da)->count + (n)); \
+#define da_append_many(arena, da, arr, n)                                   \
+    do                                                                      \
+    {                                                                       \
+        da_reserve(arena, da, (da)->count + (n));                           \
         memcpy((da)->items + (da)->count, arr, sizeof(*(da)->items) * (n)); \
-        (da)->count += n; \
-    } while(0)
+        (da)->count += n;                                                   \
+    } while (0)
 
-#define da_insert(arena, da, item, i) \
-    do { \
-        assert((i) < (da)->count); \
-        da_reserve(arena, da, (da)->count + 1); \
+#define da_insert(arena, da, item, i)                                                                  \
+    do                                                                                                 \
+    {                                                                                                  \
+        assert((i) < (da)->count);                                                                     \
+        da_reserve(arena, da, (da)->count + 1);                                                        \
         memmove((da)->items + (i) + 1, (da)->items + (i), sizeof(*(da)->items) * ((da)->count - (i))); \
-        (da)->items[i] = (item); \
-        (da)->count++; \
-    } while(0)
+        (da)->items[i] = (item);                                                                       \
+        (da)->count++;                                                                                 \
+    } while (0)
 
 #define da_first(da) (assert((da)->count > 0), (da)->items[0])
 
@@ -67,40 +73,39 @@
 
 #define da_get(da, i) (assert((i) < (da)->count), (da)->items[i])
 
-#define da_swap(da, i, j) \
-    do { \
+#define da_swap(da, i, j)                          \
+    do                                             \
+    {                                              \
         typeof(*(da)->items) tmp = (da)->items[i]; \
-        (da)->items[i] = (da)->items[j]; \
-        (da)->items[j] = tmp; \
-    } while(0)
+        (da)->items[i] = (da)->items[j];           \
+        (da)->items[j] = tmp;                      \
+    } while (0)
 
-#define da_remove_swap(da, i) \
-    do { \
-        assert((i) < (da)->count); \
-        (da)->count--; \
+#define da_remove_swap(da, i)        \
+    do                               \
+    {                                \
+        assert((i) < (da)->count);   \
+        (da)->count--;               \
         da_swap(da, i, (da)->count); \
-    } while(0)
+    } while (0)
 
-#define da_remove_del(da, i) \
-    do { \
-        assert((i) < (da)->count); \
-        (da)->count--; \
+#define da_remove_del(da, i)                       \
+    do                                             \
+    {                                              \
+        assert((i) < (da)->count);                 \
+        (da)->count--;                             \
         (da)->items[i] = (da)->items[(da)->count]; \
-    } while(0)
+    } while (0)
 
 #define da_sort(da, cmp) qsort((da)->items, (da)->count, sizeof(*(da)->items), cmp)
 
-#define da_foreach(name, da) \
-    for(typeof((da)->items) name = (da)->items; \
-            name < (da)->items + (da)->count; \
-            ++name)
+#define da_foreach(name, da) for (typeof((da)->items) name = (da)->items; name < (da)->items + (da)->count; ++name)
 
-#define da_foreach_reverse(name, da) \
-    for(typeof((da)->items) name = (da)->count ? ((da)->items + (da)->count - 1) : NULL; \
-            (da)->count && name >= (da)->items; \
-            --name)
+#define da_foreach_reverse(name, da)                                                      \
+    for (typeof((da)->items) name = (da)->count ? ((da)->items + (da)->count - 1) : NULL; \
+         (da)->count && name >= (da)->items; --name)
 
-// #################### STRING BUILDERS #################### 
+// #################### STRING BUILDERS ####################
 
 typedef struct {
     size_t count;
@@ -114,7 +119,7 @@ typedef struct {
 } StringView;
 
 #define SV_FMT "%.*s"
-#define SV_ARG(sv) (int) sv.len, sv.str
+#define SV_ARG(sv) (int)sv.len, sv.str
 
 StringBuilder sb_from_cstr(Arena *arena, const char *str);
 StringBuilder sb_from_sv(Arena *arena, const StringView sv);
@@ -126,7 +131,7 @@ void sb_append(Arena *arena, StringBuilder *sb, const char *str);
 
 StringView sv_from_cstr(const char *s);
 StringView sv_from_parts(const char *s, size_t len);
-char* cstr_from_sv(Arena *arena, StringView sv);
+char *cstr_from_sv(Arena *arena, StringView sv);
 StringView sv_from_sb(const StringBuilder sb);
 StringView sv_chop_by_char(StringView *sv, const char delim);
 StringView sv_chop_by_set(StringView *sv, const char *set);
@@ -134,6 +139,8 @@ StringView sv_chop_by_str(StringView *sv, const char *str);
 StringView sv_trim(StringView sv);
 StringView sv_take_while(StringView *sv, int (*p)(int));
 StringView sv_drop_while(StringView *sv, int (*p)(int));
+bool sv_eq(StringView a, StringView b);
+bool sv_case_eq(StringView a, StringView b);
 bool sv_contains_char(StringView sv, char c);
 bool sv_contains_str(StringView sv, const char *str);
 
@@ -151,10 +158,10 @@ StringBuilder sb_from_cstr(Arena *arena, const char *str)
     return sb;
 }
 
-char* cstr_from_sv(Arena *arena, StringView sv)
+char *cstr_from_sv(Arena *arena, StringView sv)
 {
     char *ret = arena_alloc(arena, sv.len + 1);
-    if(!ret) return NULL;
+    if (!ret) return NULL;
     memcpy(ret, sv.str, sv.len);
     ret[sv.len] = 0;
     return ret;
@@ -170,33 +177,33 @@ StringBuilder sb_from_sv(Arena *arena, const StringView sv)
 StringBuilder sb_from_file(Arena *arena, const char *path)
 {
     StringBuilder sb = {0};
-    if(sb_append_file(arena, &sb, path) < 0)
+    if (sb_append_file(arena, &sb, path) < 0)
     {
         sb_free(&sb);
         memset(&sb, 0, sizeof(StringBuilder));
         return sb;
     }
-    return sb; 
+    return sb;
 }
 
 int sb_append_file(Arena *arena, StringBuilder *sb, const char *path)
 {
     FILE *f = fopen(path, "rb");
-    if(!f) return -1;
+    if (!f) return -1;
 
-    if(fseek(f, 0, SEEK_END) != 0) goto err;
+    if (fseek(f, 0, SEEK_END) != 0) goto err;
     off_t n;
-    if((n = ftello(f)) < 0) goto err;
-    if(fseek(f, 0, SEEK_SET) != 0) goto err;
+    if ((n = ftello(f)) < 0) goto err;
+    if (fseek(f, 0, SEEK_SET) != 0) goto err;
 
-    da_reserve(arena, sb, sb->count + (size_t) n);
-    if(fread(sb->items + sb->count, 1, n, f) != (size_t) n) goto err;
-    sb->count += (size_t) n;
+    da_reserve(arena, sb, sb->count + (size_t)n);
+    if (fread(sb->items + sb->count, 1, n, f) != (size_t)n) goto err;
+    sb->count += (size_t)n;
 
-    if(ferror(f)) goto err;
+    if (ferror(f)) goto err;
 
     fclose(f);
-    return 0; 
+    return 0;
 
 err:
     fclose(f);
@@ -216,7 +223,7 @@ int sb_appendf(Arena *arena, StringBuilder *sb, const char *fmt, ...)
     va_copy(ap2, ap);
     const int n = vsnprintf(NULL, 0, fmt, ap);
     va_end(ap);
-    if(n < 0) return 1;
+    if (n < 0) return 1;
     da_reserve(arena, sb, sb->count + (size_t)n + 1);
     vsnprintf(sb->items + sb->count, (size_t)n + 1, fmt, ap2);
     va_end(ap2);
@@ -227,7 +234,7 @@ int sb_appendf(Arena *arena, StringBuilder *sb, const char *fmt, ...)
 
 StringView sv_from_cstr(const char *s)
 {
-    return (StringView) {
+    return (StringView){
         .len = strlen(s),
         .str = s,
     };
@@ -235,7 +242,7 @@ StringView sv_from_cstr(const char *s)
 
 StringView sv_from_parts(const char *s, size_t len)
 {
-    return (StringView) {
+    return (StringView){
         .len = len,
         .str = s,
     };
@@ -243,7 +250,7 @@ StringView sv_from_parts(const char *s, size_t len)
 
 StringView sv_from_sb(const StringBuilder sb)
 {
-    return (StringView) {
+    return (StringView){
         .len = sb.count,
         .str = sb.items,
     };
@@ -252,14 +259,14 @@ StringView sv_from_sb(const StringBuilder sb)
 StringView sv_chop_by_char(StringView *sv, const char delim)
 {
     size_t offset = 0;
-    while(offset < sv->len && sv->str[offset] != delim)
+    while (offset < sv->len && sv->str[offset] != delim)
     {
         offset++;
     }
 
     const StringView ret = {sv->str, offset};
 
-    if(offset < sv->len)
+    if (offset < sv->len)
     {
         sv->str += offset + 1;
         sv->len -= offset + 1;
@@ -269,24 +276,25 @@ StringView sv_chop_by_char(StringView *sv, const char delim)
         sv->str += offset;
         sv->len -= offset;
     }
-    
+
     return ret;
 }
 
 StringView sv_chop_by_set(StringView *sv, const char *set)
 {
     bool lookup[DA__ALPH_SIZE] = {0};
-    while(*set) lookup[assert(*set < DA__ALPH_SIZE), (unsigned char) *set++] = true;
+    while (*set)
+        lookup[assert(*set < DA__ALPH_SIZE), (unsigned char)*set++] = true;
 
     size_t offset = 0;
-    while(offset < sv->len && !lookup[(unsigned char) sv->str[offset]])
+    while (offset < sv->len && !lookup[(unsigned char)sv->str[offset]])
     {
         offset++;
     }
 
     const StringView ret = {sv->str, offset};
 
-    if(offset < sv->len)
+    if (offset < sv->len)
     {
         sv->str += offset + 1;
         sv->len -= offset + 1;
@@ -296,7 +304,7 @@ StringView sv_chop_by_set(StringView *sv, const char *set)
         sv->str += offset;
         sv->len -= offset;
     }
-    
+
     return ret;
 }
 
@@ -347,16 +355,13 @@ StringView sv_trim(StringView sv)
         right--;
     }
 
-    return (StringView){
-        .str = sv.str + left,
-        .len = right - left
-    };
+    return (StringView){.str = sv.str + left, .len = right - left};
 }
 
 StringView sv_take_while(StringView *sv, int (*p)(int))
 {
     size_t offset = 0;
-    while(offset < sv->len && p((unsigned char) sv->str[offset]))
+    while (offset < sv->len && p((unsigned char)sv->str[offset]))
     {
         offset++;
     }
@@ -365,14 +370,14 @@ StringView sv_take_while(StringView *sv, int (*p)(int))
 
     sv->str += offset;
     sv->len -= offset;
-    
+
     return ret;
 }
 
 StringView sv_drop_while(StringView *sv, int (*p)(int))
 {
     size_t offset = 0;
-    while(offset < sv->len && p((unsigned char) sv->str[offset]))
+    while (offset < sv->len && p((unsigned char)sv->str[offset]))
     {
         offset++;
     }
@@ -383,6 +388,16 @@ StringView sv_drop_while(StringView *sv, int (*p)(int))
     sv->len -= offset;
 
     return ret;
+}
+
+bool sv_eq(StringView a, StringView b)
+{
+    return a.len == b.len && memcmp(a.str, b.str, a.len) == 0;
+}
+
+bool sv_case_eq(StringView a, StringView b)
+{
+    return a.len == b.len && strncasecmp(a.str, b.str, a.len) == 0;
 }
 
 bool sv_contains_char(StringView sv, char c)

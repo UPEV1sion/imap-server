@@ -23,15 +23,15 @@
 #define SERVER_GREET_MESSAGE "* OK [%s] IMAP/POP3 ready - server1"
 #define SERVER_USERNAME "+ VXNlcm5hbWU6"
 #define SERVER_PASSWORD "+ UGFzc3dvcmQ6"
-#define SERVER_LOGIN_OK SV_FMT" OK [%s] logged in"
-#define SERVER_COMMAND_COMPLETED SV_FMT" OK %s%s completed"
+#define SERVER_LOGIN_OK SV_FMT " OK [%s] logged in"
+#define SERVER_COMMAND_COMPLETED SV_FMT " OK %s%s completed"
 #define SERVER_LOGOUT "* BYE IMAP4rev1 server terminating connection\r\n%s OK LOGOUT completed"
 
 /*---------Server:Error-Codes---------*/
-#define SERVER_COMMAND_ERROR SV_FMT" BAD [%s] not allowed in current state"
-#define SERVER_SYNTAX_ERROR SV_FMT" BAD Syntax error in [%s] command"
-#define SERVER_NOT_IMPLEMENTED_ERROR SV_FMT" BAD %s not implemented"
-#define SERVER_UNSUCCESSFUL_ERROR SV_FMT" NO %s failed"
+#define SERVER_COMMAND_ERROR SV_FMT " BAD [%s] not allowed in current state"
+#define SERVER_SYNTAX_ERROR SV_FMT " BAD Syntax error in [%s] command"
+#define SERVER_NOT_IMPLEMENTED_ERROR SV_FMT " BAD %s not implemented"
+#define SERVER_UNSUCCESSFUL_ERROR SV_FMT " NO %s failed"
 
 /*---------Client---------*/
 #define CLIENT_LOGIN "LOGIN"
@@ -65,8 +65,8 @@ static int send_greet(const Session *session)
 
 static int send_capabilities(const Session *session, char *tok[MAX_TOK])
 {
-    (void) session;
-    (void) tok;
+    (void)session;
+    (void)tok;
     /* TODO
     char buffer[BUFFER_SIZE];
     snprintf(buffer, sizeof buffer, "%s %s * %s", tok[0], tok[1], SERVER_CAPABILITIES);
@@ -139,8 +139,8 @@ int complete_command(const Session *session, const char *opt_args, const char *c
 
 static int handle_login(Session *session, char *tok[MAX_TOK])
 {
-    (void) session;
-    (void) tok;
+    (void)session;
+    (void)tok;
     /* TODO
     const char *start_username = tok[2];
     char *end_username = strstr(start_username, "@");
@@ -223,9 +223,9 @@ static int handle_not_selected_state(const char *command, Session *session, char
 
 static int handle_full_privileged_state(const char *command, const Session *session, char *tok[MAX_TOK])
 {
-    (void) command;
-    (void) session;
-    (void) tok;
+    (void)command;
+    (void)session;
+    (void)tok;
 
     /* TODO convert to the propper tokens and better error handling
 
@@ -276,8 +276,8 @@ static int handle_full_privileged_state(const char *command, const Session *sess
 
 static int handle_input(const char *input, Session *session)
 {
-    (void) input;
-    (void) session;
+    (void)input;
+    (void)session;
 
     /* TODO
     char *tok[MAX_TOK] = {NULL};
@@ -399,9 +399,9 @@ void start_server(const ServerConfig config)
 {
     init_server(config);
 
-    (void) handle_full_privileged_state;
-    (void) handle_not_selected_state;
-    (void) handle_not_logged_in_state;
+    (void)handle_full_privileged_state;
+    (void)handle_not_selected_state;
+    (void)handle_not_logged_in_state;
 
     puts("Press ENTER to exit!");
     getchar();
