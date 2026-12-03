@@ -5,6 +5,7 @@
 !*.txt
 !*.md
 !.gitignore
+!.clang-format
 !**/
 
 build
