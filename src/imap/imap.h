@@ -3,6 +3,7 @@
 
 #include "helper/da.h"
 #include "helper/range_set.h"
+#include "email/email.h"
 
 typedef enum {
     IMAP_LOGIN,
@@ -98,5 +99,6 @@ typedef struct {
 } ImapMessage;
 
 int parse_imap_message(Arena *arena, StringView source, ImapMessage *message);
+bool email_matches_filter(Email *email, ByteCode *filter);
 
 #endif // IMAP_H_

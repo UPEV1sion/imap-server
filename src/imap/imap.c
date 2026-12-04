@@ -689,3 +689,8 @@ int parse_imap_message(Arena *arena, StringView source, ImapMessage *message)
 
     return 0;
 }
+
+bool email_matches_filter(Email *email, ByteCode *filter)
+{
+
+}

@@ -1,7 +1,7 @@
 #ifndef EMAIL_H_
 #define EMAIL_H_
 
-#include "helper/hashtable.h"
+#include "helper/hash_table.h"
 
 typedef enum {
     FLAG_ANSWERED = (1 << 0),
