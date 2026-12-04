@@ -31,4 +31,6 @@ typedef struct {
     StringView whole_email;
 } Email;
 
+int parse_email(Arena *arena, const char *path, Email *email);
+
 #endif // EMAI_H_

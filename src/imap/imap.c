@@ -678,7 +678,7 @@ int parse_imap_message(Arena *arena, StringView source, ImapMessage *message)
     case IMAP_LIST:   parse_list(&lexer, message); break;
     case IMAP_STORE:  parse_store(&lexer, message); break;
     case IMAP_SELECT: parse_select(&lexer, message); break;
-    case IMAP_FETCH:
+    case IMAP_FETCH: // TODO
     case IMAP_SEARCH: parse_search(arena, &lexer, message); break;
 
     // no args
