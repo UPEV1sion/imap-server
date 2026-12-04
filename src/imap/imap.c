@@ -1,12 +1,14 @@
-#include <stdbool.h>
+#include<stdbool.h>
 
+#include "imap.h"
 #include "helper/da.h"
 #include "helper/helper.h"
-#include "imap.h"
 
 #define IMAP_NUMBER_MAX ((uint64_t)UINT32_MAX)
+#define SEQ_STAR UINT32_MAX
+#define SEARCH_MAX_DEPTH 32
 
-struct {
+static struct {
     char *name;
     ImapVerb keyword;
 } keywords[] = {
@@ -98,27 +100,27 @@ static bool is_word_char(unsigned char c)
     }
 }
 
-bool lexer_is_at_end(Lexer *lexer)
+static bool lexer_is_at_end(Lexer *lexer)
 {
     return lexer->cur >= lexer->source.len;
 }
 
-char lexer_advance(Lexer *lexer)
+static char lexer_advance(Lexer *lexer)
 {
     return lexer->source.str[lexer->cur++];
 }
 
-char lexer_peek(Lexer *lexer)
+static char lexer_peek(Lexer *lexer)
 {
     return lexer_is_at_end(lexer) ? 0 : lexer->source.str[lexer->cur];
 }
 
-Token lexer_generic_tok(TokenType type, StringView lexeme, size_t loc)
+static Token lexer_generic_tok(TokenType type, StringView lexeme, size_t loc)
 {
     return (Token){.type = type, .lexeme = lexeme, .loc = loc};
 }
 
-Token lexer_token(Lexer *lexer, TokenType type)
+static Token lexer_token(Lexer *lexer, TokenType type)
 {
     StringView lexeme = {
         .str = lexer->source.str + lexer->start_tok,
@@ -132,26 +134,18 @@ static Token lexer_error(Lexer *lexer, const char *msg)
     return lexer_generic_tok(TOK_ERR, sv_from_cstr(msg), lexer->start_tok);
 }
 
-bool lexer_accept_sp(Lexer *lexer)
+static bool lexer_accept_sp(Lexer *lexer)
 {
     if (lexer_peek(lexer) != ' ') return false;
     lexer_advance(lexer);
     return true;
 }
 
-static bool sv_eq_nocase(StringView a, StringView b)
-{
-    if (a.len != b.len) return false;
-    for (size_t i = 0; i < a.len; ++i)
-        if (tolower((unsigned char)a.str[i]) != tolower((unsigned char)b.str[i])) return false;
-    return true;
-}
-
-bool imap_verb_lookup(StringView lexeme, ImapVerb *verb)
+static bool imap_verb_lookup(const StringView lexeme, ImapVerb *verb)
 {
     for (size_t i = 0; i < ARRAY_LEN(keywords); ++i)
     {
-        if (sv_eq_nocase(sv_from_cstr(keywords[i].name), lexeme))
+        if (sv_case_eq(sv_from_cstr(keywords[i].name), lexeme))
         {
             *verb = keywords[i].keyword;
             return true;
@@ -199,7 +193,7 @@ static Token lexer_quoted(Lexer *lexer)
     return lexer_error(lexer, "Unterminated Quoted String");
 }
 
-size_t lexer_unescape_quoted(StringView in, char *out)
+static size_t lexer_unescape_quoted(StringView in, char *out)
 {
     size_t n = 0;
     for (size_t i = 0; i < in.len; ++i)
@@ -242,7 +236,7 @@ static Token lexer_literal(Lexer *lexer)
     if (remaining < size)
     {
         Token t = lexer_generic_tok(TOK_LITERAL_PENDING, sv_from_cstr(""), lexer->start_tok);
-        t.number = size;
+        t.number = (int64_t)size;
         t.nonsync = nonsync;
         lexer->cur = lexer->source.len;
         return t;
@@ -252,13 +246,13 @@ static Token lexer_literal(Lexer *lexer)
     if (size > 0 && memchr(data, '\0', (size_t)size) != NULL) return lexer_error(lexer, "NUL In Literal");
 
     Token t = lexer_generic_tok(TOK_LITERAL, (StringView){.str = data, .len = (size_t)size}, lexer->start_tok);
-    t.number = size;
+    t.number = (int64_t)size;
     t.nonsync = nonsync;
     lexer->cur += (size_t)size;
     return t;
 }
 
-Token lexer_next_tag(Lexer *lexer)
+static Token lexer_next_tag(Lexer *lexer)
 {
     lexer->start_tok = lexer->cur;
     if (!is_tag_char((unsigned char)lexer_peek(lexer))) return lexer_error(lexer, "Invalid Tag");
@@ -289,12 +283,12 @@ static Token lexer_stringlike(Lexer *lexer, bool (*is_char)(unsigned char))
     return lexer_token(lexer, TOK_ATOM);
 }
 
-Token lexer_next_astring(Lexer *lexer)
+static Token lexer_next_astring(Lexer *lexer)
 {
     return lexer_stringlike(lexer, is_astring_char);
 }
 
-Token lexer_next_list_mailbox(Lexer *lexer)
+static Token lexer_next_list_mailbox(Lexer *lexer)
 {
     return lexer_stringlike(lexer, is_list_char);
 }
@@ -325,7 +319,7 @@ static Token lexer_number_or_atom(Lexer *lexer)
     }
 
     Token t = lexer_token(lexer, TOK_NUM);
-    t.number = value;
+    t.number = (int64_t)value;
     return t;
 }
 
@@ -342,7 +336,7 @@ static Token lexer_flag(Lexer *lexer)
     return lexer_token(lexer, TOK_FLAG);
 }
 
-Token lexer_next_tok(Lexer *lexer)
+static Token lexer_next_tok(Lexer *lexer)
 {
     lexer->start_tok = lexer->cur;
     if (lexer_is_at_end(lexer)) return lexer_generic_tok(TOK_EOF, sv_from_cstr(""), lexer->cur);
@@ -384,51 +378,305 @@ Token lexer_next_tok(Lexer *lexer)
     return lexer_error(lexer, "Invalid Character");
 }
 
-int parse_imap_message(StringView source, ImapMessage *message)
+static int parse_end(Lexer *lexer)
+{
+    if (lexer_next_tok(lexer).type != TOK_CRLF) return 1;
+    if (lexer_next_tok(lexer).type != TOK_EOF) return 1;
+    return 0;
+}
+
+static bool token_is_string(Token t)
+{
+    return t.type == TOK_ATOM || t.type == TOK_QUOTED || t.type == TOK_LITERAL;
+}
+
+static int parse_login(Lexer *lexer, ImapMessage *message)
+{
+    if (!lexer_accept_sp(lexer)) return 1;
+    Token user = lexer_next_astring(lexer);
+    if (user.type == TOK_LITERAL_PENDING) return 2;
+    if (!token_is_string(user)) return 1;
+
+    if (!lexer_accept_sp(lexer)) return 1;
+    Token pass = lexer_next_astring(lexer);
+    if (pass.type == TOK_LITERAL_PENDING) return 2;
+    if (!token_is_string(pass)) return 1;
+
+    int r = parse_end(lexer);
+    if (r) return r;
+
+    message->as.login.user_name = user.lexeme;
+    message->as.login.password = pass.lexeme;
+
+    return 0;
+}
+
+static int parse_select(Lexer *lexer, ImapMessage *message)
+{
+    if (!lexer_accept_sp(lexer)) return 1;
+    Token mailbox = lexer_next_astring(lexer);
+    if (mailbox.type == TOK_LITERAL_PENDING) return 2;
+    if (!token_is_string(mailbox)) return 1;
+
+    int r = parse_end(lexer);
+    if (r) return r;
+
+    message->as.select.mailbox = mailbox.lexeme;
+
+    return 0;
+}
+
+static int parse_create(Lexer *lexer, ImapMessage *message)
+{
+    if (!lexer_accept_sp(lexer)) return 1;
+    Token mailbox = lexer_next_astring(lexer);
+    if (mailbox.type == TOK_LITERAL_PENDING) return 2;
+    if (!token_is_string(mailbox)) return 1;
+
+    int r = parse_end(lexer);
+    if (r) return r;
+
+    message->as.create.mailbox = mailbox.lexeme;
+
+    return 0;
+}
+
+static int parse_list(Lexer *lexer, ImapMessage *message)
+{
+    if (!lexer_accept_sp(lexer)) return 1;
+    Token ref_name = lexer_next_astring(lexer);
+    if (ref_name.type == TOK_LITERAL_PENDING) return 2;
+    if (!token_is_string(ref_name)) return 1;
+
+    if (!lexer_accept_sp(lexer)) return 1;
+    Token mailbox = lexer_next_astring(lexer);
+    if (mailbox.type == TOK_LITERAL_PENDING) return 2;
+    if (!token_is_string(mailbox)) return 1;
+
+    int r = parse_end(lexer);
+    if (r) return r;
+
+    message->as.list.ref_name = ref_name.lexeme;
+    message->as.list.mailbox = mailbox.lexeme;
+
+    return 0;
+}
+
+static bool seq_number(Token t)
+{
+    return t.type == TOK_STAR || (t.type == TOK_NUM && t.number != 0);
+}
+
+static size_t seq_value(Token t)
+{
+    return t.type == TOK_STAR ? SEQ_STAR : (size_t)t.number;
+}
+
+static int parse_seq_set(Lexer *lexer, RangeSet *set)
+{
+    for (;;)
+    {
+        Token lo = lexer_next_tok(lexer);
+        if (!seq_number(lo)) return 1;
+
+        Token hi = lo;
+        if (lexer_peek(lexer) == ':')
+        {
+            lexer_next_tok(lexer);
+            hi = lexer_next_tok(lexer);
+            if (!seq_number(hi)) return 1;
+        }
+
+        size_t a = seq_value(lo);
+        size_t b = seq_value(lo);
+        if (a > b)
+        {
+            uint32_t temp = a;
+            a = b;
+            b = temp;
+        }
+
+        if (!range_set_install(set, a, b)) return 2;
+        if (lexer_peek(lexer) != ',') return 0;
+        lexer_next_tok(lexer);
+    }
+}
+
+static int parse_store(Lexer *lexer, ImapMessage *message)
+{
+    if (!lexer_accept_sp(lexer)) return 1;
+    int r = parse_seq_set(lexer, &message->as.store.seq_set);
+    if (r) return r;
+
+    // TODO
+
+    return 0;
+}
+
+static struct {
+    char *name;
+    OpCode code;
+} search_ops[] = {
+    {"all", OP_ALL},
+    {"answered", OP_ANSWERED},
+    {"unanswered", OP_UNANSWERED},
+    {"flagged", OP_FLAGGED},
+    {"unflagged", OP_UNFLAGGED},
+    {"seen", OP_SEEN},
+    {"unseen", OP_UNSEEN},
+    {"deleted", OP_DELETED},
+    {"undeleted", OP_UNDELETED},
+    {"bcc", OP_BCC},
+    {"cc", OP_CC},
+    {"from", OP_FROM},
+    {"to", OP_TO},
+    {"subject", OP_SUBJECT},
+    {"body", OP_BODY},
+    {"text", OP_TEXT},
+    {"not", OP_NOT},
+    {"or", OP_OR},
+};
+
+static bool search_op_lookup(const StringView lexeme, OpCode *code)
+{
+    for (size_t i = 0; i < ARRAY_LEN(search_ops); ++i)
+    {
+        if (sv_case_eq(sv_from_cstr(search_ops[i].name), lexeme))
+        {
+            *code = search_ops[i].code;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void bc_emit(Arena *arena, ByteCode *bc, OpCode op)
+{
+    da_append(arena, bc, op);
+}
+
+static bool bc_emit_arg(Arena *arena, ByteCode *bc, OpCode op, StringView arg)
+{
+    if (bc->values.count > UINT16_MAX) return false;
+    OpCode offset = (OpCode)bc->values.count;
+    da_append(arena, &bc->values, arg);
+    da_append(arena, bc, op);
+    da_append(arena, bc, offset);
+    return true;
+}
+
+static int parse_search_list(Arena *arena, Lexer *lexer, ByteCode *bc, int depth);
+
+static int parse_search_primary(Arena *arena, Lexer *lexer, ByteCode *bc, int depth)
+{
+    if (depth > SEARCH_MAX_DEPTH) return 1;
+
+    int r;
+    Token tok = lexer_next_tok(lexer);
+
+    if (tok.type == TOK_LPAREN)
+    {
+        r = parse_search_list(arena, lexer, bc, depth + 1);
+        if (r) return r;
+        return lexer_next_tok(lexer).type == TOK_RPAREN ? 0 : 1;
+    }
+
+    OpCode code;
+    if (tok.type != TOK_ATOM || !search_op_lookup(tok.lexeme, &code)) return 1;
+
+    switch (code)
+    {
+    case OP_NOT:
+        if (!lexer_accept_sp(lexer)) return 1;
+        r = parse_search_primary(arena, lexer, bc, depth + 1);
+        if (r) return r;
+        bc_emit(arena, bc, OP_NOT);
+        return 0;
+
+    case OP_OR:
+        if (!lexer_accept_sp(lexer)) return 1;
+        r = parse_search_primary(arena, lexer, bc, depth + 1);
+        if (r) return r;
+        if (!lexer_accept_sp(lexer)) return 1;
+        r = parse_search_primary(arena, lexer, bc, depth + 1);
+        if (r) return r;
+        bc_emit(arena, bc, OP_OR);
+        return 0;
+
+    default:
+        if (code >= OP_BCC && code <= OP_TEXT)
+        {
+            if (!lexer_accept_sp(lexer)) return 1;
+            Token arg = lexer_next_astring(lexer);
+            if (arg.type == TOK_LITERAL_PENDING) return 2;
+            if (!token_is_string(arg)) return 1;
+            if (!bc_emit_arg(arena, bc, code, arg.lexeme)) return 1;
+            return 0;
+        }
+        bc_emit(arena, bc, code);
+        return 0;
+    }
+}
+
+static int parse_search_list(Arena *arena, Lexer *lexer, ByteCode *bc, int depth)
+{
+    int r = parse_search_primary(arena, lexer, bc, depth);
+    if (r) return r;
+
+    while (lexer_accept_sp(lexer))
+    {
+        r = parse_search_primary(arena, lexer, bc, depth);
+        if (r) return r;
+        bc_emit(arena, bc, OP_AND);
+    }
+    return 0;
+}
+
+static int parse_search(Arena *arena, Lexer *lexer, ImapMessage *message)
+{
+    ByteCode *bc = &message->as.search.byte_code;
+    bc->count = 0;
+    bc->values.count = 0;
+
+    if (!lexer_accept_sp(lexer)) return 1;
+
+    int r = parse_search_list(arena, lexer, bc, 0);
+    if (r) return r;
+
+    return parse_end(lexer);
+}
+
+int parse_imap_message(Arena *arena, StringView source, ImapMessage *message)
 {
     Lexer lexer = {
         .source = source,
         .cur = 0,
     };
 
-    Token tag = lexer_next_tok(&lexer);
+    const Token tag = lexer_next_tok(&lexer);
     if (tag.type != TOK_ATOM) return 1;
     message->tag = tag.lexeme;
 
-    Token verb = lexer_next_tok(&lexer);
+    if (!lexer_accept_sp(&lexer)) return 1;
+
+    const Token verb = lexer_next_tok(&lexer);
     if (verb.type != TOK_ATOM) return 1;
-    bool found = false;
-    for (size_t i = 0; i < ARRAY_LEN(keywords); ++i)
-    {
-        StringView keyword = sv_from_cstr(keywords[i].name);
-        if (sv_case_eq(verb.lexeme, keyword))
-        {
-            found = true;
-            message->verb = keywords[i].keyword;
-            break;
-        }
-    }
-    if (!found) return 1;
+    if (!imap_verb_lookup(verb.lexeme, &message->verb)) return 1;
 
     switch (message->verb)
     {
-    case IMAP_LOGIN: {
-
-        break;
-    }
-    case IMAP_LOGOUT:
-    case IMAP_CREATE:
-    case IMAP_LIST:
-    case IMAP_STORE:
-    case IMAP_EXPUNGE:
-    case IMAP_SELECT:
+    case IMAP_LOGIN:  parse_login(&lexer, message); break;
+    case IMAP_CREATE: parse_create(&lexer, message); break;
+    case IMAP_LIST:   parse_list(&lexer, message); break;
+    case IMAP_STORE:  parse_store(&lexer, message); break;
+    case IMAP_SELECT: parse_select(&lexer, message); break;
     case IMAP_FETCH:
-    case IMAP_SEARCH: {
-        
-        break;
-    }
+    case IMAP_SEARCH: parse_search(arena, &lexer, message); break;
+
+    // no args
+    case IMAP_LOGOUT:
     case IMAP_CAPABILITY:
-    default:              return -1;
+    case IMAP_EXPUNGE:    return parse_end(&lexer);
     }
 
     return 0;

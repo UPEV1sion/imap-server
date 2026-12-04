@@ -99,11 +99,10 @@
 
 #define da_sort(da, cmp) qsort((da)->items, (da)->count, sizeof(*(da)->items), cmp)
 
-#define da_foreach(name, da) for (typeof((da)->items) name = (da)->items; name < (da)->items + (da)->count; ++name)
+#define da_foreach(type, name, da) for (type *name = (da)->items; name < (da)->items + (da)->count; ++name)
 
-#define da_foreach_reverse(name, da)                                                      \
-    for (typeof((da)->items) name = (da)->count ? ((da)->items + (da)->count - 1) : NULL; \
-         (da)->count && name >= (da)->items; --name)
+#define da_foreach_reverse(type, name, da) \
+    for (type *name = (da)->count ? ((da)->items + (da)->count - 1) : NULL; (da)->count && name >= (da)->items; --name)
 
 // #################### STRING BUILDERS ####################
 

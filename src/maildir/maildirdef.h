@@ -50,13 +50,6 @@ enum FolderAttributes {
 /*----------------STORE/FETCH:Flags----------------*/
 
 typedef struct {
-    StringView dir;
-    StringView id;
-    time_t timestamp;
-    EmailFlags flags;
-} Email;
-
-typedef struct {
     Email emails[MAX_EMAILS_PER_DIR];
     size_t message_nums[MAX_EMAILS_PER_DIR];
     size_t message_count;

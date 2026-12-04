@@ -29,6 +29,8 @@ add_executable(imap-server
     src/helper/da.h
     src/helper/maildir_helper.c
     src/helper/maildir_helper.h
+    src/helper/range_set.c
+    src/helper/range_set.h
     src/imap/imap.h
     src/imap/imap.c
 )

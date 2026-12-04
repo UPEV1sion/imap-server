@@ -422,9 +422,9 @@ static int process_mailbox(const char *current_mailbox, Email emails[MAX_EMAILS_
         Email *current_email = emails + *mail_count;
         if (strcmp(user_entry->d_name, ".") == 0 || strcmp(user_entry->d_name, "..") == 0) continue;
 
-        // TODO remove this
+        // TODO convert to string builder
         char full_path[BUFFER_SIZE];
-        snprintf(full_path, BUFFER_SIZE, "%s/%s", current_mailbox, user_entry->d_name);
+        // snprintf(full_path, BUFFER_SIZE, "%s/%s", current_mailbox, user_entry->d_name);
 
         struct stat file_stat;
         if (stat(full_path, &file_stat) == -1)
@@ -928,8 +928,10 @@ static int fetch_parse_user_args(char *args, char *tok_buffer[MAX_TOK])
 static int fetch_process_email_headers(Arena *arena, StringBuilder *sb, StringView header_content,
                                        const char *header_query, const bool exclude_headers)
 {
+    (void)header_query;
+    // TODO convert to string builder
     char header_query_copy[BUFFER_SIZE];
-    strncpy(header_query_copy, header_query, BUFFER_SIZE);
+    // strncpy(header_query_copy, header_query, BUFFER_SIZE);
     char *user_arg_tok[MAX_TOK] = {NULL};
     fetch_parse_user_args(header_query_copy, user_arg_tok);
 
@@ -994,7 +996,8 @@ int fetch_body_handle_header_fields_not(const Session *session, Email *email, co
 {
     (void)email_index;
     char arg_copy[BUFFER_SIZE];
-    strncpy(arg_copy, arg, BUFFER_SIZE);
+    // TODO convert to string builder
+    // strncpy(arg_copy, arg, BUFFER_SIZE);
     char *user_arg_tok[MAX_TOK] = {NULL};
     fetch_parse_user_args(arg_copy, user_arg_tok);
 

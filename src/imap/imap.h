@@ -58,6 +58,9 @@ enum {
     OP_SUBJECT,
     OP_BODY,
     OP_TEXT,
+    OP_NOT,
+    OP_OR,
+    OP_AND,
 };
 
 typedef struct {
@@ -81,12 +84,12 @@ typedef struct {
         } login;
 
         struct {
-            StringView mailbox_name;
+            StringView mailbox;
         } create;
 
         struct {
             StringView ref_name;
-            StringView mailbox_name;
+            StringView mailbox;
         } list;
 
         struct {
@@ -110,6 +113,6 @@ typedef struct {
     } as;
 } ImapMessage;
 
-int parse_imap_message(StringView source, ImapMessage *message);
+int parse_imap_message(Arena *arena, StringView source, ImapMessage *message);
 
 #endif // IMAP_H_

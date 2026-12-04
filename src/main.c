@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "cli/cli.h"
+#include "imap/imap.h"
 #include "maildir/maildir.h"
 
 #include "server/server.h"
@@ -20,8 +21,16 @@ static void cleanup(void)
 
 int main(const int argc, char *argv[])
 {
-    atexit(cleanup);
-    start_server(parse_arguments(argc, argv));
+    (void)argc;
+    (void)argv;
+    // atexit(cleanup);
+    // start_server(parse_arguments(argc, argv));
+
+    Arena *arena = arena_new();
+    ImapMessage msg;
+    parse_imap_message(arena, sv_from_cstr("a001 SEARCH UNSEEN FROM \"billing@example.com\""), &msg);
+
+
 
     return 0;
 }
