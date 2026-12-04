@@ -71,6 +71,8 @@
 
 #define da_last(da) (assert((da)->count > 0), (da)->items[(da)->count - 1])
 
+#define da_pop(da) (assert((da)->count > 0), (da)->items[--(da)->count])
+
 #define da_get(da, i) (assert((i) < (da)->count), (da)->items[i])
 
 #define da_swap(da, i, j)                          \
@@ -142,6 +144,7 @@ bool sv_eq(StringView a, StringView b);
 bool sv_case_eq(StringView a, StringView b);
 bool sv_contains_char(StringView sv, char c);
 bool sv_contains_str(StringView sv, const char *str);
+bool sv_contains_case(StringView a, StringView b);
 
 #endif // DA_H_
 
@@ -407,6 +410,42 @@ bool sv_contains_char(StringView sv, char c)
 bool sv_contains_str(StringView sv, const char *str)
 {
     return memmem(sv.str, sv.len, str, strlen(str)) != NULL;
+}
+
+bool sv_contains_case(StringView haystack, StringView needle)
+{
+    if (needle.len == 0)
+    {
+        return true;
+    }
+
+    if (haystack.len < needle.len || haystack.str == NULL || needle.str == NULL)
+    {
+        return false;
+    }
+
+    const size_t max_start = haystack.len - needle.len;
+    for (size_t i = 0; i <= max_start; ++i)
+    {
+        bool matched = true;
+        for (size_t j = 0; j < needle.len; ++j)
+        {
+            char h = tolower((unsigned char)haystack.str[i + j]);
+            char n = tolower((unsigned char)needle.str[j]);
+            if (h != n)
+            {
+                matched = false;
+                break;
+            }
+        }
+
+        if (matched)
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 #endif // DA_IMPLEMENTATION

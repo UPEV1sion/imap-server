@@ -27,7 +27,8 @@ typedef struct {
     time_t timestamp;
     EmailFlags flags;
     HashTable headers;
-    StringView Body;
+    StringView body;
+    StringView whole_email;
 } Email;
 
 #endif // EMAI_H_

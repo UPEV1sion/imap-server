@@ -1,9 +1,9 @@
 #ifndef IMAP_H_
 #define IMAP_H_
 
+#include "email/email.h"
 #include "helper/da.h"
 #include "helper/range_set.h"
-#include "email/email.h"
 
 typedef enum {
     IMAP_LOGIN,
@@ -98,7 +98,13 @@ typedef struct {
     } as;
 } ImapMessage;
 
+typedef struct {
+    size_t count;
+    size_t capacity;
+    bool *items;
+} VMStack;
+
 int parse_imap_message(Arena *arena, StringView source, ImapMessage *message);
-bool email_matches_filter(Email *email, ByteCode *filter);
+bool email_matches_filter(Arena *arena, Email *email, ByteCode *filter, VMStack *stack);
 
 #endif // IMAP_H_

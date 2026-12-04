@@ -690,7 +690,86 @@ int parse_imap_message(Arena *arena, StringView source, ImapMessage *message)
     return 0;
 }
 
-bool email_matches_filter(Email *email, ByteCode *filter)
+static bool match_header_operand(const ByteCode *filter, size_t *pc, Email *email, const char *header_key)
 {
+    if (*pc + 1 >= filter->count) return false;
+    size_t val_idx = filter->items[++(*pc)];
+    if (val_idx >= filter->values.count) return false;
 
+    StringView header;
+    if (hashtable_lookup_case(&email->headers, sv_from_cstr(header_key), &header) != 0) return false;
+
+    StringView expected = filter->values.items[val_idx];
+    return sv_case_eq(header, expected);
+}
+
+bool email_matches_filter(Arena *arena, Email *email, ByteCode *filter, VMStack *stack)
+{
+    stack->count = 0;
+
+#define push(cond) da_append(arena, stack, (cond))
+#define pop() da_pop(stack)
+
+    for (size_t i = 0; i < filter->count; ++i)
+    {
+        OpCode code = filter->items[i];
+        switch (code)
+        {
+        case OP_ALL: push(true); break;
+
+        case OP_ANSWERED:   push((email->flags & FLAG_ANSWERED) != 0); break;
+        case OP_UNANSWERED: push((email->flags & FLAG_ANSWERED) == 0); break;
+        case OP_FLAGGED:    push((email->flags & FLAG_FLAGGED) != 0); break;
+        case OP_UNFLAGGED:  push((email->flags & FLAG_FLAGGED) == 0); break;
+        case OP_SEEN:       push((email->flags & FLAG_SEEN) != 0); break;
+        case OP_UNSEEN:     push((email->flags & FLAG_SEEN) == 0); break;
+        case OP_DELETED:    push((email->flags & FLAG_DELETE) != 0); break;
+        case OP_UNDELETED:  push((email->flags & FLAG_DELETE) == 0); break;
+
+        case OP_BCC:     push(match_header_operand(filter, &i, email, "bcc")); break;
+        case OP_CC:      push(match_header_operand(filter, &i, email, "cc")); break;
+        case OP_FROM:    push(match_header_operand(filter, &i, email, "from")); break;
+        case OP_TO:      push(match_header_operand(filter, &i, email, "to")); break;
+        case OP_SUBJECT: push(match_header_operand(filter, &i, email, "subject")); break;
+
+        case OP_BODY: {
+            if (i + 1 >= filter->count) return false;
+            push(sv_contains_case(email->body, filter->values.items[filter->items[i + 1]]));
+            i++;
+            break;
+        }
+        case OP_TEXT: {
+            if (i + 1 >= filter->count) return false;
+            push(sv_contains_case(email->body, filter->values.items[filter->items[i + 1]]));
+            i++;
+            break;
+        }
+
+        case OP_NOT: {
+            if (stack->count == 0) return false;
+            stack->items[stack->count - 1] = !stack->items[stack->count - 1];
+            break;
+        }
+        case OP_OR: {
+            if (stack->count < 2) return false;
+            bool b = stack->items[--stack->count];
+            bool a = stack->items[--stack->count];
+            push(a || b);
+            break;
+        }
+        case OP_AND: {
+            if (stack->count < 2) return false;
+            bool b = stack->items[--stack->count];
+            bool a = stack->items[--stack->count];
+            push(a && b);
+            break;
+        }
+        }
+    }
+#undef push
+#undef pop
+
+    if(stack->count != 1) return false;
+
+    return *stack->items;
 }
