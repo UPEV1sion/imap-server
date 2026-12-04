@@ -323,7 +323,11 @@ int maildir_create(const Session *session, StringView subfolder_name)
     int ret = 0;
 
     StringBuilder sb = {0};
-    sb_appendf(session->arena, &sb, "%s/" SV_FMT "/Maildir/" SV_FMT, FILE_PATH_MAILDIR, SV_ARG(session->username_),
+    sb_appendf(session->arena,
+               &sb,
+               "%s/" SV_FMT "/Maildir/" SV_FMT,
+               FILE_PATH_MAILDIR,
+               SV_ARG(session->username_),
                SV_ARG(subfolder_name));
     da_append(session->arena, &sb, 0);
 
@@ -867,7 +871,11 @@ int maildir_select(Session *session, const char *dir)
     email_bitflags_to_string(flags_response_buffer, flags);
 
     char response_buffer[BUFFER_SIZE * 2] = {0};
-    snprintf(response_buffer, BUFFER_SIZE * 2, SELECT_RESPONSE_STRING, context.message_count, unseen_count,
+    snprintf(response_buffer,
+             BUFFER_SIZE * 2,
+             SELECT_RESPONSE_STRING,
+             context.message_count,
+             unseen_count,
              flags_response_buffer);
 
     if (send_response(session, sv_from_cstr(response_buffer)) < 0) return -4;
@@ -885,7 +893,12 @@ int fetch_body_handle_all(const Session *session, Email *email, size_t email_ind
     if (read_whole_email(session->arena, email, session->current_path_, &email_content) != 0) return -1;
 
     char response_buffer[MAX_EMAIL_CONTENT_LEN] = {0};
-    snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN, FETCH_BODY_RESPONSE_STRING, email_index, "", email_content.len,
+    snprintf(response_buffer,
+             MAX_EMAIL_CONTENT_LEN,
+             FETCH_BODY_RESPONSE_STRING,
+             email_index,
+             "",
+             email_content.len,
              email_content.str);
 
     // send_response(session, response_buffer);
@@ -903,8 +916,13 @@ int fetch_body_handle_header(const Session *session, Email *email, const size_t 
     StringView email_headers;
     if (read_email_headers(session->arena, email, session->current_path_, &email_headers) != 0) return -1;
 
-    snprintf(response_buffer, MAX_EMAIL_CONTENT_LEN, FETCH_BODY_RESPONSE_STRING, email_index + 1, "HEADER",
-             email_headers.len, email_headers.str);
+    snprintf(response_buffer,
+             MAX_EMAIL_CONTENT_LEN,
+             FETCH_BODY_RESPONSE_STRING,
+             email_index + 1,
+             "HEADER",
+             email_headers.len,
+             email_headers.str);
 
     // send_response(session, response_buffer);
 
@@ -1122,8 +1140,8 @@ static int fetch_body_mime_rec_retrieve_mime_part(const Session *session, String
         // if (fetch_body_mime_extract_mime_part(boundary_str, &mime_part_end, mime_content_str) < 0) return -5;
 
         // TODO validate mime_part_end
-        const int ret = fetch_body_mime_rec_retrieve_mime_part(session, mime_part_end, mime_part_num, mime_part,
-                                                               current_rec_depth + 1, mime_part_counter);
+        const int ret = fetch_body_mime_rec_retrieve_mime_part(
+            session, mime_part_end, mime_part_num, mime_part, current_rec_depth + 1, mime_part_counter);
         if (ret == 0) return 0;
     }
 
@@ -1141,8 +1159,8 @@ int fetch_body_handle_mime(const Session *session, Email *email, const size_t em
     if ((mime_part_num = parse_unsigned_number(arg, SSIZE_MAX)) < 0) return -3;
     size_t mime_counter = 1;
     StringView mime_part;
-    if (fetch_body_mime_rec_retrieve_mime_part(session, email_content, (size_t)mime_part_num, &mime_part, 0,
-                                               &mime_counter) < 0)
+    if (fetch_body_mime_rec_retrieve_mime_part(
+            session, email_content, (size_t)mime_part_num, &mime_part, 0, &mime_counter) < 0)
         return -4;
 
     /* TODO rework

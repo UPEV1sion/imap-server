@@ -33,6 +33,8 @@ add_executable(imap-server
     src/helper/range_set.h
     src/imap/imap.h
     src/imap/imap.c
+    src/email/email.c
+    src/email/email.h
 )
 
 target_include_directories(imap-server PRIVATE

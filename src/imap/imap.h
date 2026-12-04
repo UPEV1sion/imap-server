@@ -5,22 +5,6 @@
 #include "helper/range_set.h"
 
 typedef enum {
-    FLAG_ANSWERED = (1 << 0),
-    FLAG_FLAGGED = (1 << 1),
-    FLAG_SEEN = (1 << 2),
-    FLAG_DELETE = (1 << 3),
-} EmailFlags;
-
-static const struct {
-    char short_flag;
-    char *long_store_flag;
-    char *long_search_flag;
-} MAIL_FLAGS[] = {[FLAG_ANSWERED] = {'A', "\\Answered", "ANSWERED"},
-                  [FLAG_FLAGGED] = {'F', "\\Flagged", "FLAGGED"},
-                  [FLAG_SEEN] = {'S', "\\Seen", "SEEN"},
-                  [FLAG_DELETE] = {'T', "\\Deleted", "DELETED"}};
-
-typedef enum {
     IMAP_LOGIN,
     IMAP_LOGOUT,
     IMAP_CREATE,

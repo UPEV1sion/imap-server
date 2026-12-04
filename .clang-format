@@ -5,6 +5,9 @@ IndentWidth: 4
 TabWidth: 4
 ColumnLimit: 120
 UseTab: Never
+Cpp11BracedListStyle: true
+BinPackArguments: false
+AlignArrayOfStructures: None
 AllowShortBlocksOnASingleLine: Empty
 AllowShortIfStatementsOnASingleLine: AllIfsAndElse
 AllowShortFunctionsOnASingleLine: None

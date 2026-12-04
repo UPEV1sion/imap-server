@@ -1,8 +1,8 @@
-#include<stdbool.h>
+#include <stdbool.h>
 
-#include "imap.h"
 #include "helper/da.h"
 #include "helper/helper.h"
+#include "imap.h"
 
 #define IMAP_NUMBER_MAX ((uint64_t)UINT32_MAX)
 #define SEQ_STAR UINT32_MAX
@@ -12,9 +12,16 @@ static struct {
     char *name;
     ImapVerb keyword;
 } keywords[] = {
-    {"login", IMAP_LOGIN},   {"logout", IMAP_LOGOUT},         {"create", IMAP_CREATE}, {"list", IMAP_LIST},
-    {"store", IMAP_STORE},   {"expunge", IMAP_EXPUNGE},       {"select", IMAP_SELECT}, {"fetch", IMAP_FETCH},
-    {"search", IMAP_SEARCH}, {"capability", IMAP_CAPABILITY},
+    {"login", IMAP_LOGIN},
+    {"logout", IMAP_LOGOUT},
+    {"create", IMAP_CREATE},
+    {"list", IMAP_LIST},
+    {"store", IMAP_STORE},
+    {"expunge", IMAP_EXPUNGE},
+    {"select", IMAP_SELECT},
+    {"fetch", IMAP_FETCH},
+    {"search", IMAP_SEARCH},
+    {"capability", IMAP_CAPABILITY},
 };
 
 typedef struct {
@@ -166,7 +173,8 @@ static Token lexer_quoted(Lexer *lexer)
         if (c == '"')
         {
             Token t = lexer_generic_tok(
-                TOK_QUOTED, (StringView){.str = lexer->source.str + content_start, .len = lexer->cur - content_start},
+                TOK_QUOTED,
+                (StringView){.str = lexer->source.str + content_start, .len = lexer->cur - content_start},
                 lexer->start_tok);
             t.escaped = escaped;
             lexer_advance(lexer);

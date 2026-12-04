@@ -30,7 +30,5 @@ int main(const int argc, char *argv[])
     ImapMessage msg;
     parse_imap_message(arena, sv_from_cstr("a001 SEARCH UNSEEN FROM \"billing@example.com\""), &msg);
 
-
-
     return 0;
 }
